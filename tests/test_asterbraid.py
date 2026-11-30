@@ -904,6 +904,29 @@ class TestInstaller(unittest.TestCase):
         self.assertEqual((self.target / ".claude/hooks/verify.config.json").read_text(encoding="utf-8"), "{}")  # 프로젝트 설정
         self.assertFalse((self.target / ".claude/agents/researcher.md").exists())
 
+    def test_update_replace_overwrites_differing_harness_files_with_backup(self):
+        """Silo 이전: 다른 템플릿(continuous)이 깔린 프로젝트에 install하면 같은 이름의 하네스 파일 6개가 '확인 필요'로
+        남아 옛 manager·integrate와 새 sched가 섞였다. --replace는 그 파일을 백업한 뒤 최신으로 바꾸고, 프로젝트 설정은 그대로 둔다."""
+        (self.target / ".claude/agents").mkdir(parents=True)
+        (self.target / ".claude/hooks").mkdir(parents=True)
+        (self.target / ".claude/agents/manager.md").write_text("옛 manager\n", encoding="utf-8")
+        (self.target / ".claude/hooks/verify.config.json").write_text('{"test_command": ["gradlew", "test"]}', encoding="utf-8")
+        self.assertIn("확인 필요: .claude/agents/manager.md", self.ok("install", str(self.target), "--yes"))
+        self.assertEqual((self.target / ".claude/agents/manager.md").read_text(encoding="utf-8"), "옛 manager\n")
+        plan = self.ok("update", str(self.target), "--replace")
+        self.assertIn("바꿈: .claude/agents/manager.md", plan)
+        self.assertNotIn("verify.config.json", plan)  # 프로젝트 설정은 --replace 대상이 아니다
+        self.ok("update", str(self.target), "--replace", "--yes")
+        new = (self.TEMPLATE / ".claude/agents/manager.md").read_bytes().replace(b"\r\n", b"\n")
+        self.assertEqual((self.target / ".claude/agents/manager.md").read_bytes().replace(b"\r\n", b"\n"), new)
+        self.assertEqual((self.target / ".claude/hooks/verify.config.json").read_text(encoding="utf-8"), '{"test_command": ["gradlew", "test"]}')
+        self.ok("check", str(self.target))
+        backups = sorted((self.target / ".claude/asterbraid.backup").iterdir())
+        self.assertEqual((backups[-1] / ".claude/agents/manager.md").read_text(encoding="utf-8"), "옛 manager\n")
+        self.assertNotIn("확인 필요", self.ok("update", str(self.target)))  # 이후 update는 평소처럼
+        self.ok("rollback", str(self.target), "--yes")  # 되돌리면 옛 파일이 돌아온다
+        self.assertEqual((self.target / ".claude/agents/manager.md").read_text(encoding="utf-8"), "옛 manager\n")
+
     def test_update_accepts_lock_written_with_crlf_hashes(self):
         """e2e9: 9e15a71 이전 설치 프로그램은 Windows 템플릿 체크아웃(CRLF)의 원본 바이트로 해시를 기록했다.
         줄바꿈을 무시하는 해시로 바꾼 뒤 그 기록이 하나도 맞지 않아, 손대지 않은 파일 13개가 '확인 필요'로 남았다."""

@@ -144,6 +144,7 @@ uv run --no-project python <템플릿 위치>/asterbraid/asterbraid.py install .
   update가 중간에 실패하면 자동으로 되돌린다. 작업 상태(`.git/claude-auto/`)와 AI 문서는 백업·되돌리기 대상이 아니다(update가 건드리지 않는다).
 - 관제 Pane이 안 보이면: 저장소 루트에서 열었는지, 작업 폴더 신뢰를 승인했는지, `/plugin` Installed 탭에 `asterbraid-dashboard@skills-dir`가 켜져 있는지 본다. `/asterbraid open`.
 - 머리말에 `■ 멈춤`이 보이면 그 줄의 이유(답할 결정·승인, 모두 보류, manager가 배정하지 않음)대로 한다. 보류 작업은 2번 탭에서 펼쳐 사유와 설계 문서를 본다.
+- 다른 템플릿(예: `continuous-parallel-dev`)이 깔렸던 프로젝트는 같은 이름의 하네스 파일이 "확인 필요"로 남는다. 직접 고친 게 아니면 `update <폴더> --replace`로 백업한 뒤 바꾼다(되돌리기는 `rollback`). 프로젝트 설정(`settings.json`·`verify.config.json`·`auto.config.json`·`CLAUDE.md`)은 바꾸지 않으니, `CLAUDE.md`에 남은 이전 하네스의 작업 방식은 직접 정리한다.
 - 하네스가 최신인지는 `check`로 본다. `.claude/asterbraid.lock.json`의 `template`은 마지막 install·update 때의 템플릿 커밋 이름일 뿐이라, 그것만으로 파일 버전을 판단하지 않는다.
   9e15a71 이전 Windows 설치본은 줄바꿈이 그대로 든 해시로 기록됐다. 지금 update는 그 기록도 같은 파일로 알아보고, 적용 뒤 새 방식으로 다시 기록한다.
 - 백그라운드 에이전트가 도는 동안 Claude Code의 `/tui` 화면 전환이 막힐 수 있다(Claude Code 자체 제약, 하네스가 바꿀 수 없다). 관제 Pane 배치는 7번 탭의 [배치](자동·좁게·넓게)로 바꾼다.

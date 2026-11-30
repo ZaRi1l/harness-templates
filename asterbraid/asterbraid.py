@@ -2,7 +2,8 @@
 """AsterBraid 설치·업데이트·점검 (표준 라이브러리만, 사용자가 직접 실행한다).
 
   uv run --no-project python asterbraid/asterbraid.py install <프로젝트 폴더> [--yes]
-  uv run --no-project python asterbraid/asterbraid.py update  <프로젝트 폴더> [--yes]
+  uv run --no-project python asterbraid/asterbraid.py update  <프로젝트 폴더> [--yes] [--replace]
+      --replace: '확인 필요'(내용이 다른 하네스 파일, 예: 다른 템플릿이 깔린 프로젝트)도 템플릿 것으로 바꾼다. 원본은 백업, rollback으로 되돌린다
   uv run --no-project python asterbraid/asterbraid.py check   <프로젝트 폴더>
   uv run --no-project python asterbraid/asterbraid.py rollback <프로젝트 폴더> [--yes]   직전 install·update를 되돌린다
 
@@ -91,8 +92,9 @@ def merge_settings(cur: dict, tpl: dict) -> list:
     return changes
 
 
-def plan(target: Path, mode: str) -> tuple[list, dict]:
-    """(할 일 목록, 새 lock). 할 일: (종류, 경로, 설명). 종류: copy·remove·write·keep."""
+def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
+    """(할 일 목록, 새 lock). 할 일: (종류, 경로, 설명). 종류: copy·remove·write·keep.
+    replace: 내용이 다른 하네스 파일도 템플릿 것으로 바꾼다(바꾸기 전 원본은 백업에 남는다). 프로젝트 설정은 대상이 아니다."""
     lock_path = target / LOCK
     lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else None
     if mode == "install" and lock:
@@ -112,6 +114,9 @@ def plan(target: Path, mode: str) -> tuple[list, dict]:
             files[rel] = new
         elif rel in old and matches_lock(dst, old[rel]):
             acts.append(("copy", rel, "새 버전"))
+            files[rel] = new
+        elif replace:  # 다른 템플릿이 깔렸거나 직접 고친 파일. 원본은 apply가 백업한다
+            acts.append(("replace", rel, "내용이 달라 템플릿 것으로 바꾼다(지금 파일은 .claude/asterbraid.backup/에 남는다)"))
             files[rel] = new
         else:
             acts.append(("keep", rel, "이미 있고 내용이 달라 덮지 않았다(직접 비교해 합친다)"))
@@ -166,7 +171,7 @@ def plan(target: Path, mode: str) -> tuple[list, dict]:
 def apply(target: Path, acts: list, lock: dict) -> None:
     """바꾸기 전 원본을 백업하고 적용한다. 하나라도 실패하면 백업으로 모두 되돌린다(섞인 버전으로 남지 않게)."""
     text = json.dumps(lock, ensure_ascii=False, indent=1) + "\n"
-    changes = [x[1] for x in acts if x[0] in ("copy", "write", "remove")]
+    changes = [x[1] for x in acts if x[0] in ("copy", "replace", "write", "remove")]
     if not changes:  # 바꿀 파일이 없으면 백업도 남기지 않는다
         if not (target / LOCK).is_file() or (target / LOCK).read_text(encoding="utf-8") != text:
             (target / LOCK).write_text(text, encoding="utf-8")
@@ -189,7 +194,7 @@ def apply(target: Path, acts: list, lock: dict) -> None:
         for act in acts:
             kind, rel = act[0], act[1]
             dst = target / rel
-            if kind == "copy":
+            if kind in ("copy", "replace"):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes((TEMPLATE / rel).read_bytes())
             elif kind == "write":
@@ -326,6 +331,8 @@ def main() -> int:
     ap.add_argument("mode", choices=["install", "update", "check", "rollback"])
     ap.add_argument("target")
     ap.add_argument("--yes", "-y", "--apply", dest="apply", action="store_true", help="묻지 않고 적용한다")
+    ap.add_argument("--replace", action="store_true",
+                    help="install·update: 내용이 달라 '확인 필요'로 남는 하네스 파일도 템플릿 것으로 바꾼다(원본은 백업, rollback으로 되돌린다). 프로젝트 설정은 그대로")
     a = ap.parse_args()
     target = Path(a.target).resolve()
     try:
@@ -337,7 +344,7 @@ def main() -> int:
             return check(target)
         if a.mode == "rollback":
             return rollback(target, a.apply)
-        acts, lock = plan(target, a.mode)
+        acts, lock = plan(target, a.mode, replace=a.replace)
     except Refused as e:
         print(f"[asterbraid] 거부: {e}", file=sys.stderr)
         return 2
@@ -346,7 +353,7 @@ def main() -> int:
     if added:
         print(f"추가: 하네스 파일 {added}개")
     for act in shown:
-        print(f"{ {'copy': '복사', 'write': '수정', 'remove': '삭제', 'keep': '확인 필요'}[act[0]] }: {act[1]} — {act[2]}")
+        print(f"{ {'copy': '복사', 'replace': '바꿈', 'write': '수정', 'remove': '삭제', 'keep': '확인 필요'}[act[0]] }: {act[1]} — {act[2]}")
     if not acts:
         print("바꿀 것이 없다")
     if not a.apply and not confirm():
