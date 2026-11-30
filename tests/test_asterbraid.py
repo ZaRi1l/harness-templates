@@ -408,6 +408,9 @@ class TestAwayMode(ModsCase):
         self.assertEqual(out["reopened"], "D-2-r1")
         new = next(x for x in self.snapshot()["decisions"] if x["id"] == "D-2-r1")
         self.assertEqual((new["state"], new["tasks"], [o["key"] for o in new["options"]]), ("OPEN", ["API"], ["A", "B"]))
+        # Silo D-26-r1: 다시 정할 때 원래 추천 이유를 버려 무엇을 근거로 고를지 알 수 없었다
+        self.assertTrue(new["why"].startswith("모바일 비중"), new["why"])
+        self.assertIn("자리 비운 동안", new["why"])
         self.assertIn("D-2-r1", self.refused("start", "API", "--pool", "implement", "--agent", "i"))
         self.assertIn("미리보기", self.refused("away-review", "UI", "--redo"))
         self.ok("away-review", "UI", "--keep")

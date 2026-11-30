@@ -926,10 +926,11 @@ def cmd_away_review(a, root, cfg):
             n += 1
         new_id = f"{a.key}-r{n}"
         live = [x for x in old["tasks"] if st["tasks"].get(x, {}).get("state") not in ("COMPLETED", "CANCELLED")]
+        redo = f"자리 비운 동안 {old['choice']}로 정했다. 사용자가 다시 정한다"
         st["decisions"][new_id] = {
             **{k: old[k] for k in ("title", "question", "kind", "options", "recommend", "evidence")},
             "hold": old.get("hold", "start"), "ask_user": old.get("ask_user", False),
-            "id": new_id, "tasks": live, "why": f"자리 비운 동안 {old['choice']}로 정했다. 사용자가 다시 정한다",
+            "id": new_id, "tasks": live, "why": f"{old['why']} ({redo})" if old.get("why") else redo,
             "state": "OPEN", "created": now(), "choice": None, "note": None, "by": None, "answered_at": None,
             "redo_of": a.key}
         entry["reviewed"] = f"redo:{new_id}"
