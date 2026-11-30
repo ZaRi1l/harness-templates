@@ -1226,6 +1226,12 @@ class TestAgentRules(unittest.TestCase):
             self.assertIn(section, p)
         self.assertIn("sched cleanup --dry-run", p)
         self.assertIn("사용자 결정을 열지 않는다", p)
+        # e2e9: 끝 보고가 없는 main·원격에 대한 명령을 안내했고, 표본 검사를 "원천 차단"으로 적었다
+        self.assertIn(".claude/hooks/finalize.py --target", p)
+        self.assertTrue((self.CLAUDE / "hooks/finalize.py").is_file())
+        self.assertIn("git branch --list", p)
+        for rel in ("skills/asterbraid-procedures/SKILL.md", "agents/verifier.md"):
+            self.assertIn("절대 표현", self.text(rel), rel)
 
     def test_role_boundaries(self):
         self.assertIn("상태 명령(`done` 등)을 실행하지 않는다", self.text("agents/architect.md"))

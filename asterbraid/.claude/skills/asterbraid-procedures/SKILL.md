@@ -30,3 +30,6 @@ description: asterbraid manager의 가끔 쓰는 절차. 작업이 막혔을 때
 3. `sched metrics`를 실행한다.
 4. `docs/asterbraid/reports/YYYY-MM-DD-HHMM-<주제>.md`에 보고를 쓴다: 작업별 결과, 통합 커밋, 보류·남은 결정과 이유, 자리 비움 중 자동으로 정한 것, 하네스 문제, 지표를 최소 요약으로 남기며 원문이나 전체 테스트 로그를 복제하지 않는다. 끝 보고와 정리 작업을 새 구현 작업으로 다시 등록하지 않는다. 요구 문서 상태·INDEX를 고치고 그 파일들만 경로로 커밋한다.
 5. 대화에 보고 요약과 "사용자가 할 일"(답할 결정, `main` 반영 등)을 적는다. push·`main` 반영은 하지 않는다.
+   `main` 반영은 사용자가 직접 `uv run --no-project --offline python .claude/hooks/finalize.py --target <브랜치>`(미리보기, 이어서 `--apply`)로 하도록 안내한다.
+   안내하기 전에 `git branch --list`·`git remote`로 대상 브랜치·원격이 실제로 있는지 보고, 없는 브랜치·원격에 대한 명령을 쓰지 않는다(e2e9).
+6. 보고와 검증 메모에 "100%", "완벽", "원천 차단" 같은 절대 표현을 쓰지 않는다. 실제로 한 검사 범위(건수·조건·환경)로 적는다(e2e9).
