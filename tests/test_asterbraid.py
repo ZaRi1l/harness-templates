@@ -1178,7 +1178,8 @@ class TestAgentRules(unittest.TestCase):
                        "`start ID --pool verify --agent 이름`", "`next --pool review`",  # E5-2, 5-19
                        "하네스·도구 문제", "asterbraid-procedures", "asterbraid-bootstrap",
                        "산출물: `output` 경로", "옮겨 쓰고 닫는다(우회 아님)",  # e2e6 E6-1·E6-2
-                       "COMPLETED·CANCELLED·BLOCKED", "TaskStop이 거부되면"):  # e2e6 E6-4
+                       "COMPLETED·CANCELLED·BLOCKED", "TaskStop이 거부되면",  # e2e6 E6-4
+                       "`approve ID --by manager`", "묻지 않는다"):  # e2e8: 전체 위임이면 결정·미리보기를 직접 처리
             self.assertIn(phrase, m)
         self.assertIn("TaskStop", m.split("---", 2)[1])  # tools에 있어야 쓸 수 있다
         self.assertLessEqual(len(m.splitlines()), 109)
@@ -1189,7 +1190,8 @@ class TestAgentRules(unittest.TestCase):
         r = self.text("asterbraid.md")
         self.assertLessEqual(len(r.splitlines()), 61)
         self.assertLessEqual(len(r.replace("\r\n", "\n").encode("utf-8")) + len(r.splitlines()), 6474)  # CRLF 기준
-        for phrase in ("git push는 하지 않는다", "우회하지 않는다", "`sched notes-dir ID`", "하네스 문제로 보고한다"):
+        for phrase in ("git push는 하지 않는다", "우회하지 않는다", "`sched notes-dir ID`", "하네스 문제로 보고한다",
+                       "`decision-policy all`"):  # e2e8: 공통 규칙이 자리 비움만 예외로 두면 전체 위임과 충돌한다
             self.assertIn(phrase, r)
 
     def test_procedures_skill_has_sections_manager_names(self):
