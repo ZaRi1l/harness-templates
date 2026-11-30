@@ -1040,7 +1040,8 @@ export const liveDependents = (snap: Snapshot | null, task: string) =>
  * 에이전트 탭: 작업별 트리. 작업 순서는 실행 중 에이전트가 있는 작업 → 대기 팀원만 있는 작업 → 끝난 작업(showDone일 때만),
  * 작업 안에서는 실행 중 → 대기 → 끝남. 열을 맞추고, 좁으면 마지막 도구 → 토큰 → 도구 수 순으로 뺀다.
  */
-export const agentLines = (snap: Snapshot | null, runs: Run[], now: number, expanded: string | null, showDone = false, width = 90): Line[] => {
+/** maxRows를 주면(넓은 배치의 옆 열) 작업 묶음 단위로만 담고, 못 담은 작업 수를 마지막 줄에 알린다(줄 중간에서 끊지 않는다). */
+export const agentLines = (snap: Snapshot | null, runs: Run[], now: number, expanded: string | null, showDone = false, width = 90, maxRows = Infinity): Line[] => {
   const out: Line[] = []
   const push = (line: Line) => out.push(fitLine(line, width))
   const g = doneGroups(snap, runs)
@@ -1114,7 +1115,16 @@ export const agentLines = (snap: Snapshot | null, runs: Run[], now: number, expa
   const tasks = [...byTask.entries()]
     .map(([id, rs]) => ({ id, rs, rank: Math.min(...rs.map(rank)), last: Math.max(...rs.map(r => r.startedMs)) }))
     .sort((a, b) => a.rank - b.rank || b.last - a.last)
-  for (const t of tasks.filter(x => x.rank < 2)) group(t.id, t.rs)
+  const active = tasks.filter(x => x.rank < 2)
+  for (const [i, t] of active.entries()) {
+    const before = out.length
+    group(t.id, t.rs)
+    if (out.length > maxRows - 1) { // 마지막 한 줄은 안내 자리
+      out.length = before
+      push([{ text: `  외 작업 ${active.length - i}개 → 3 에이전트 탭`, tone: 'dim' }])
+      return out
+    }
+  }
   const doneTasks = tasks.filter(x => x.rank === 2)
   const doneAgents = doneTasks.reduce((n, x) => n + x.rs.length, 0)
   if (doneTasks.length) {
@@ -1133,7 +1143,8 @@ export const agentLines = (snap: Snapshot | null, runs: Run[], now: number, expa
     for (const t of missing) push([{ text: `○ ${t.id} ${mark(t.state).label} · 배정 ${t.agent ?? '-'} #${t.attempts ?? 0}`, tone: 'warn' }])
     push([{ text: '  다른 세션에서 실행 중이거나, 세션이 끊겼을 수 있다(manager가 sched recover로 확인)', tone: 'dim' }])
   }
-  return out
+  // 뒤쪽 절(끝남·미연결·미관측)도 넘치면 자르고 어디서 다 보는지 알린다
+  return out.length > maxRows ? [...out.slice(0, maxRows - 1), fitLine([{ text: '  … 나머지 → 3 에이전트 탭', tone: 'dim' }], width)] : out
 }
 
 const LANE: Record<string, string> = {

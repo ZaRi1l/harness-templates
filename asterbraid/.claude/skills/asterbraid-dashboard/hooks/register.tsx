@@ -910,7 +910,7 @@ export const register: Register = (on, options) => {
             <Box flexDirection="column" width={left}>{body(view.tab, left)}</Box>
             <Box flexDirection="column" width={right}>
               {line(C.section('에이전트', right))}
-              {lines(C.agentLines(snap, runs, now, null, false, right).slice(0, 14).map(l => C.fitLine(l, right)))}
+              {lines(C.agentLines(snap, runs, now, null, false, right, 14).map(l => C.fitLine(l, right)))}
             </Box>
           </Box>
           {footer}

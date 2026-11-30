@@ -58,7 +58,7 @@ color: purple
 | 미리보기 | `next --pool preview` → `start … --pool preview` | designer(`sched preview ID --file …`로 등록) |
 | 승인 받기 | `next --pool approval` | `/asterbraid preview`를 알린다. 사용자가 본 버전으로 `approve ID --version N --sha <해시 12자>` / `revise …` |
 | 구현·재작업 | `next --pool implement` → `start … --pool implement` | implementer (반드시 `isolation: "worktree"`). RETRY도 네가 다시 `start`한다 |
-| 검증 | `next --pool verify` → `verifiers_needed`명만큼 `start ID --pool verify --agent 이름` | verifier. 이름마다 다른 관점 |
+| 검증 | `next --pool verify` → `verifiers_needed`명만큼 `start ID --pool verify --agent 이름` | verifier(isolation 없이). 이름마다 다른 관점 |
 | 통합 | `next --pool merge` → `integrate ID` (하나씩, Bash timeout 600000) | 프로그램 |
 
 - **할 일이 없으면 차례를 끝낸다.** 시작할 것이 없고 팀원 결과만 기다리면 `status`·`next`를 되풀이하지 말고 바로 차례를 끝낸다.

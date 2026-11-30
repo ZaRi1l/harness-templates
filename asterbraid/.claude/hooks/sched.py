@@ -756,7 +756,26 @@ def cmd_cleanup(a, root, cfg):
             shutil.rmtree(str(tmp), ignore_errors=True)
             t["cleaned"] = True
             results[t["id"]] = {"cleaned": True}
+        unowned = unowned_worktrees(root, st)
+        if unowned:  # 작업 ID는 영숫자로 시작하므로 '_' 키와 겹치지 않는다
+            results["_unowned_worktrees"] = unowned
     return results
+
+
+def unowned_worktrees(root: Path, st: dict) -> list:
+    """asterbraid 추가(e2e10): 작업에 묶이지 않은 에이전트 worktree(`.claude/worktrees/` 안, 통합용 임시 제외).
+    커밋 안 된 파일이 있을 수 있어 지우지 않고 알리기만 한다. 사용자가 확인하고 `git worktree remove`로 지운다."""
+    base = root / ".claude" / "worktrees"
+    owned = [w for t in st["tasks"].values() for w in [t.get("worktree")] if w]
+    branches = {b for t in st["tasks"].values() for b in [t.get("branch")] + t.get("old_branches", []) if b}
+    out = []
+    for branch, path in sorted(checked_out(root).items()):
+        p = Path(path)
+        if p.parent.resolve() != base.resolve() or p.name.startswith("_integrate-") or branch in branches \
+                or any(same_path(path, w) for w in owned):
+            continue
+        out.append({"worktree": path, "branch": branch, "dirty": bool(git(p, "status", "--porcelain"))})
+    return out
 
 
 def cmd_metrics(a, root, cfg):

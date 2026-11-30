@@ -932,6 +932,19 @@ test('e2e9: 서브에이전트의 turn.complete가 오면 Pane의 실행 수에�
   await ui.unmount()
 })
 
+test('L-1: 넓은 배치의 에이전트 열은 작업 묶음 중간에서 끊지 않고, 못 담은 작업 수를 알린다', async () => {
+  const ids = ['T1', 'T2', 'T3', 'T4', 'T5']
+  const snap = { ...SNAP, tasks: ids.map(id => task({ id, state: 'IMPLEMENTING', title: '' })) }
+  const runs = ids.flatMap((id, i) => ['a', 'b', 'c'].map((s, j) => run({ agentId: `${id}-${s}`, task: id, pool: 'implement', startedMs: i * 10 + j })))
+  const text = C.agentLines(snap, runs, 100, null, false, 60, 14).map(l => l.map(s => s.text).join(''))
+  expect(text.length).toBeLessThanOrEqual(14)
+  expect(text[text.length - 1]).toContain('외 작업 2개')
+  // 보이는 작업은 머리 줄과 실행 세 줄이 모두 있다(머리 없이 실행 줄만 남지 않는다)
+  const heads = text.filter(t => /^● T\d/.test(t)).length
+  expect(text.filter(t => /^\s+[├└]─/.test(t)).length).toBe(heads * 3)
+  expect(C.agentLines(snap, runs, 100, null, false, 60).length).toBeGreaterThan(14) // 상한 없으면 다 보인다
+})
+
 test('e2e9: 작업 탭(Pane)에서도 설계 검토 중인 작업이 대기가 아니라 설계 검토로 보인다', async ($, on) => {
   const snap = { ...SNAP, tasks: [task({ id: 'DSN', state: 'PENDING', review_pending: true, title: '계약 설계' })] }
   engine(on, snap)

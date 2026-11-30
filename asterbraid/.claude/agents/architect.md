@@ -26,5 +26,6 @@ skills:
 2. 지시문(또는 `sched next --pool design`)의 `design_depth`(light / standard / deep)를 확인한다.
 3. `docs/asterbraid/design/YYYY-MM-DD-HHMM-<작업 ID>.md`를 스킬의 형식으로 쓴다(시각은 `date +%Y-%m-%d-%H%M`). 깊이별 필수 항목을 채우고, deep이면 스킬의 `references/deep-checklist.md`를 읽는다.
    공개 인터페이스는 입력·출력·오류·경계 동작까지 정한다. 여러 작업이 쓰는 계약은 먼저 확정하고, 작업 분할과 `--deps`를 제안한다.
+   `--deps`는 **계약(설계 문서) 작업에만** 건다. 구현 작업이 다른 구현 작업의 완료·통합을 기다리게 제안하지 않는다. 계약이 정해졌으면 각 구현은 계약대로 stub으로 테스트하며 병렬로 시작하고, 제출 전에 `sync`로 맞춘다(e2e9·e2e10: 화면 구현이 서버 통합을 기다려 39~48분 순차).
    standard·deep이면 **인수 테스트 목록**(요구마다 하나 이상, 입력 → 기대 결과)을 넣는다. implementer가 테스트로 옮기고 설계 검토가 확인한다.
 4. manager에게 요약, 문서 경로, 제안하는 작업 분할·의존, 사용자 결정이 필요한 항목을 보고한다.

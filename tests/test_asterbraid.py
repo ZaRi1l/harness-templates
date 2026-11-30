@@ -313,6 +313,19 @@ class TestCleanupDryRun(ModsCase):
         self.assertTrue(self.state("ENV")["cleaned"])
 
 
+    def test_unowned_agent_worktree_is_reported_not_removed(self):
+        """e2e10: 격리 worktree로 띄운 verifier가 검사 파일을 남겼는데, 작업에 묶이지 않아 cleanup이 보지 못했다.
+        지우지 않고(커밋 안 된 파일이 있을 수 있다) 목록으로 알린다."""
+        stray = self.repo.path / ".claude/worktrees/agent-stray"
+        self.repo.git("worktree", "add", "-q", "-b", "worktree-agent-stray", str(stray), "integration")
+        (stray / "test_run.js").write_text("// 검사용\n", encoding="utf-8")
+        for args in (("cleanup", "--dry-run"), ("cleanup",)):
+            with self.subTest(args=args):
+                found = self.ok(*args)["_unowned_worktrees"]
+                self.assertEqual([(Path(x["worktree"]).name, x["branch"], x["dirty"]) for x in found],
+                                 [("agent-stray", "worktree-agent-stray", True)])
+                self.assertTrue((stray / "test_run.js").is_file())  # 지우지 않는다
+
     def test_old_branch_checked_out_in_old_worktree_is_cleaned(self):
         """e2e6 E6-3·E6-9: 재작업을 새 worktree에서 제출하면 옛 브랜치가 옛 worktree에 남아 branch -d가 실패했고,
         cleanup 전체가 멈춰 cleaned가 false로 남았다. 본 체크아웃의 .asterbraid-tmp/<ID>도 남았다."""
@@ -1232,6 +1245,12 @@ class TestAgentRules(unittest.TestCase):
         self.assertIn("git branch --list", p)
         for rel in ("skills/asterbraid-procedures/SKILL.md", "agents/verifier.md"):
             self.assertIn("절대 표현", self.text(rel), rel)
+        # 마지막 업데이트: 권한 분류기 거부는 되풀이하지 않고 한 번에 묻는다(8-6), 작업에 묶이지 않은 worktree는 지우지 않고 알린다(e2e10)
+        self.assertIn("권한 분류기", p)
+        self.assertIn("허용할 대상", p)
+        self.assertIn("_unowned_worktrees", p)
+        self.assertIn("verifier(isolation 없이)", self.text("agents/manager.md"))
+        self.assertIn("**계약(설계 문서) 작업에만**", self.text("agents/architect.md"))  # 8-10
 
     def test_role_boundaries(self):
         self.assertIn("상태 명령(`done` 등)을 실행하지 않는다", self.text("agents/architect.md"))
