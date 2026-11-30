@@ -1,5 +1,7 @@
 // 순수 함수만 둔다: 입력이 같으면 결과가 같고, $·파일·프로세스를 만지지 않는다. 테스트는 이 파일을 직접 검사한다.
-import type { Activity, Anomaly, AwayEntry, Decision, Layout, QueueFilter, Run, SnapMeta, SnapTask, Snapshot, Tab, TaskMode, TaskTokens, Usage, View } from '../types'
+import type { Activity, Anomaly, AwayEntry, Decision, Layout, Palette, QueueFilter, Run, SnapMeta, SnapTask, Snapshot, Tab, TaskMode, TaskTokens, Usage, View } from '../types'
+
+export type { Palette }
 
 export const SCHEMA_VERSION = 1
 export const TABS: readonly Tab[] = ['overview', 'tasks', 'agents', 'decisions', 'git', 'activity', 'commands']
@@ -23,29 +25,40 @@ export const EMPTY_META: SnapMeta = { root: null, stateDir: null, readAtMs: 0, c
 
 export type Tone = 'ok' | 'warn' | 'err' | 'dim' | 'accent' | 'info' | 'plain'
 
-// 색은 이 표 한 곳에서 정한다(6-1·4-15). theme는 터미널 테마 키(밝은 터미널도 맞는다), night는 짙은 남색 바탕의 밤하늘
-export type Palette = 'theme' | 'night'
-export const PALETTES: readonly Palette[] = ['theme', 'night']
-export const PALETTE_LABEL: Record<Palette, string> = { theme: '테마', night: '밤하늘' }
-export const NIGHT_BG = '#0d1330'
-export const paletteBackground = (p: string): string | undefined => {
-  switch (p) {
-    case 'night': return NIGHT_BG
-    case 'dracula': return '#282a36'
-    case 'nord': return '#2e3440'
-    case 'catppuccin-mocha': return '#1e1e2e'
-    case 'slate-dark': return '#0f172a'
-    default: return undefined
-  }
+// 색은 이 표 한 곳에서 정한다(6-1·4-15). theme는 터미널 테마 키(밝은 터미널도 맞는다), 나머지는 바탕까지 직접 칠한다.
+// 기준(테스트가 지킨다): 본문 7:1·흐린 글씨와 상태색 4.5:1 이상 대비, 상태색 다섯 개(accent·info·ok·warn·err)는 서로 ΔE 20 이상.
+// 바탕 색조를 테마마다 다르게 둔다(e2e7 뒤: 예전 다섯 테마는 바탕이 모두 남색 계열이었고 흐린 글씨가 2.4~3.8:1이었다).
+export const PALETTES = ['theme', 'night', 'campfire', 'forest', 'rose', 'charcoal', 'paper'] as const satisfies readonly Palette[]
+export const PALETTE_LABEL: Record<Palette, string> = {
+  theme: '테마', night: '밤하늘', campfire: '모닥불', forest: '숲', rose: '장미', charcoal: '숯', paper: '종이',
 }
+const PALETTE_BG: Record<Palette, string | undefined> = {
+  theme: undefined, night: '#141a2b', campfire: '#282624', forest: '#2d353b', rose: '#1f1d2a', charcoal: '#1e1e1e', paper: '#f5efe0',
+}
+export const NIGHT_BG = PALETTE_BG.night ?? ''
+export const paletteBackground = (p: Palette): string | undefined => PALETTE_BG[p]
 const TONES: Record<Palette, Record<Tone, string | undefined>> = {
   theme: { ok: 'success', warn: 'warning', err: 'error', accent: 'claude', info: 'suggestion', dim: undefined, plain: undefined },
-  // 제목·별은 별빛, 실행은 하늘, 완료는 연두, 대기·설명은 흐린 보라, 경고는 주황
-  night: { ok: '#a6e3a1', warn: '#ffb86b', err: '#ff7b8a', accent: '#f5e6a8', info: '#89c9ff', dim: '#8c88b8', plain: '#dde3f6' },
+  // 밤하늘: 덜 짙은 남색 바탕, 별빛 금색 제목, 하늘 검증, 연두 완료, 살구 경고, 분홍 오류
+  night: { plain: '#dde3f0', dim: '#9aa4c0', accent: '#e8d28a', info: '#8cc4f2', ok: '#9fd39b', warn: '#f0a070', err: '#f08a9a' },
+  // 모닥불: 따뜻한 무채색 갈색 바탕, 크림 글씨, 장밋빛 실행, 청록 검증, 올리브 완료, 호박 경고, 다홍 오류
+  campfire: { plain: '#ebdbb2', dim: '#a89984', accent: '#d3869b', info: '#83b3a6', ok: '#a9b665', warn: '#e5b34f', err: '#ef6f5f' },
+  // 숲: 녹회색 바탕, 미색 글씨, 연보라 실행, 청록 검증, 연두 완료, 모래 경고, 산호 오류
+  forest: { plain: '#d8ccb0', dim: '#a3ada4', accent: '#d699b6', info: '#7fbbb3', ok: '#a7c080', warn: '#dbbc7f', err: '#ef8a84' },
+  // 장미: 해 질 녘 보랏빛 먹색, 장밋빛 실행, 붓꽃 검증, 물빛 완료, 금빛 경고, 진분홍 오류
+  rose: { plain: '#e0def4', dim: '#a19dbc', accent: '#ebbcba', info: '#c4a7e7', ok: '#9ccfd8', warn: '#f6c177', err: '#eb6f92' },
+  // 숯: 무채색 바탕, 호박색 하나로 강조하고 나머지 상태색은 채도를 낮춘다
+  charcoal: { plain: '#d4d4d4', dim: '#9e9e9e', accent: '#e3bd78', info: '#9db4cc', ok: '#94c294', warn: '#e09664', err: '#e08080' },
+  // 종이: 밝은 미색 바탕(낮·밝은 방), 진갈색 글씨, 짙은 상태색
+  paper: { plain: '#3b3428', dim: '#665d4d', accent: '#7a4f9a', info: '#2c6a8a', ok: '#3e7339', warn: '#9a5a00', err: '#b23a3a' },
 }
 export const toneColor = (p: Palette, t: Tone) => TONES[p][t]
-/** theme에서는 dim을 dimColor로 그린다(색을 정하지 않는다). night는 흐린 보라 색을 직접 쓴다. */
+/** theme에서는 dim을 dimColor로 그린다(색을 정하지 않는다). 나머지는 표의 흐린 색을 직접 쓴다. */
 export const toneDim = (p: Palette, t: Tone) => p === 'theme' && t === 'dim'
+// 뺀 파란 계열 테마(e2e7 뒤): 골라 둔 화면·설정은 남은 파란 테마인 밤하늘로 읽는다
+const RETIRED_PALETTES: readonly string[] = ['dracula', 'nord', 'catppuccin-mocha', 'slate-dark']
+export const asPalette = (v: unknown): Palette | null =>
+  (PALETTES as readonly unknown[]).includes(v) ? (v as Palette) : RETIRED_PALETTES.includes(v as string) ? 'night' : null
 export type Seg = { text: string; tone?: Tone; bold?: boolean }
 export type Line = Seg[]
 
@@ -88,7 +101,7 @@ export const normalizeView = (v: unknown): View => {
   return {
     tab: TABS.includes(x.tab as Tab) ? (x.tab as Tab) : 'overview',
     layout: (['auto', 'mini', 'compact', 'wide'] as const).includes(x.layout as Layout) ? (x.layout as Layout) : null,
-    palette: PALETTES.includes(x.palette as Palette) ? (x.palette as Palette) : null,
+    palette: asPalette(x.palette),
     filter: FILTERS.includes(x.filter as QueueFilter) ? (x.filter as QueueFilter) : 'all',
     taskMode: x.taskMode === 'timeline' ? 'timeline' : 'list',
     expanded: typeof x.expanded === 'string' ? x.expanded : null,
@@ -303,7 +316,7 @@ export const HELP = [
   '/asterbraid unblock ID            보류 해제 (sched.py가 재작업·준비 상태로 되돌린다)',
   '/asterbraid away [previews] | back  자리 비움(화면·방향 결정은 추천안, previews면 미리보기도 자동 승인) / 복귀',
   '/asterbraid rate 1|2|5|10         화면 갱신 간격(초)',
-  '/asterbraid palette theme|night   색: 터미널 테마 / 밤하늘',
+  `/asterbraid palette ${PALETTES.join('|')}   색: ${PALETTES.map(p => PALETTE_LABEL[p]).join(' / ')}`,
   '/asterbraid review off|deep|ask   설계 검토(deep 설계를 다른 검토자가 PASS해야 구현) 끔 / 켬 / 매번 묻기',
 ]
 
@@ -360,8 +373,8 @@ export const parseCommand = (args: string): Action => {
     return (RATES as readonly number[]).includes(k) ? { kind: 'rate', seconds: k } : { kind: 'error', message: '/asterbraid rate 1|2|5|10' }
   }
   if (head === 'palette') {
-    const p = rest[0] as Palette
-    return PALETTES.includes(p) ? { kind: 'palette', palette: p } : { kind: 'error', message: '/asterbraid palette theme|night' }
+    const p = (PALETTES as readonly string[]).includes(rest[0] ?? '') ? (rest[0] as Palette) : null
+    return p ? { kind: 'palette', palette: p } : { kind: 'error', message: `/asterbraid palette ${PALETTES.join('|')}` }
   }
   if (head === 'review') {
     const m = rest[0] ?? ''
@@ -983,7 +996,7 @@ export const parseConfig = (o: Readonly<Record<string, unknown>>): Config => ({
   notify: o.notify !== false,
   stallMs: clamp(o.stallMinutes, 1, 120, 10) * 60_000,
   tellManager: o.tellManager === true,
-  palette: o.palette === 'night' ? 'night' : 'theme',
+  palette: asPalette(o.palette) ?? 'theme',
 })
 
 /** 대기(다시 쓰일 수 있는 idle)·끝남(끝났거나 더 쓰일 일이 없는 idle) 에이전트. */

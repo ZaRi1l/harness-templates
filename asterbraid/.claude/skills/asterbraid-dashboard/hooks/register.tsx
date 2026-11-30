@@ -20,15 +20,8 @@ const usageA = atom({ plugin: 'asterbraid-dashboard', key: 'usage' } as const, {
 const docA = atom({ plugin: 'asterbraid-dashboard', key: 'doc' } as const, null as DocView | null, { shape: 'doc-1' })
 const DOC_LINES = 60
 
-export const PALETTES: readonly Palette[] = ['theme', 'night', 'dracula', 'nord', 'catppuccin-mocha', 'slate-dark'] as const
-export const PALETTE_LABEL: Record<Palette, string> = {
-  theme: '테마',
-  night: '밤하늘',
-  dracula: 'Dracula',
-  nord: 'Nord',
-  'catppuccin-mocha': 'Catppuccin Mocha',
-  'slate-dark': 'Slate Dark',
-}
+// 팔레트는 core의 표 한 곳에서 정한다(색·바탕·뺀 테마 처리)
+const { PALETTES, PALETTE_LABEL, toneColor, toneDim, paletteBackground } = C
 
 export const DECISION_MODES: readonly DecisionMode[] = ['direct', 'away', 'all'] as const
 export const isDecisionMode = (m: unknown): m is DecisionMode => typeof m === 'string' && (DECISION_MODES as readonly string[]).includes(m)
@@ -39,40 +32,11 @@ export const DECISION_HELP: Record<DecisionMode, string> = {
   all: '유효한 추천안이 있는 결정과 최신 미리보기 승인을 위임한다. 원래 안전 게이트는 유지한다.',
 }
 
-const CUSTOM_TONES: Record<Exclude<Palette, 'theme' | 'night'>, Record<C.Tone, string>> = {
-  dracula: { ok: '#50fa7b', warn: '#ffb86c', err: '#ff5555', accent: '#bd93f9', info: '#8be9fd', dim: '#6272a4', plain: '#f8f8f2' },
-  nord: { ok: '#a3be8c', warn: '#ebcb8b', err: '#bf616a', accent: '#88c0d0', info: '#81a1c1', dim: '#616e88', plain: '#eceff4' },
-  'catppuccin-mocha': { ok: '#a6e3a1', warn: '#f9e2af', err: '#f38ba8', accent: '#cba6f7', info: '#89b4fa', dim: '#6c7086', plain: '#cdd6f4' },
-  'slate-dark': { ok: '#4ade80', warn: '#facc15', err: '#f87171', accent: '#38bdf8', info: '#60a5fa', dim: '#64748b', plain: '#e2e8f0' },
-}
-
-export const toneColor = (p: Palette, t: C.Tone): string | undefined => {
-  if (p === 'theme' || p === 'night') return C.toneColor(p, t)
-  return CUSTOM_TONES[p][t]
-}
-
-export const toneDim = (p: Palette, t: C.Tone): boolean => {
-  if (p === 'theme' || p === 'night') return C.toneDim(p, t)
-  return false
-}
-
-export const paletteBackground = (p: Palette): string | undefined => {
-  switch (p) {
-    case 'night': return C.NIGHT_BG
-    case 'dracula': return '#282a36'
-    case 'nord': return '#2e3440'
-    case 'catppuccin-mocha': return '#1e1e2e'
-    case 'slate-dark': return '#0f172a'
-    default: return undefined
-  }
-}
-
 export const normalizeView = (v: unknown): View => {
   const raw = C.normalizeView(v)
   const x = (v && typeof v === 'object' ? v : {}) as Partial<View>
-  const palette = (PALETTES as readonly string[]).includes(x.palette as string) ? (x.palette as Palette) : raw.palette
   const pendingDecisionMode = isDecisionMode(x.pendingDecisionMode) ? x.pendingDecisionMode : null
-  return { ...raw, palette, pendingDecisionMode }
+  return { ...raw, pendingDecisionMode }
 }
 
 // 모듈 변수는 리로드 때 사라진다. 다시 계산할 수 있는 것만 둔다.
@@ -364,10 +328,7 @@ async function refreshNow($: EngineInterface) {
   return r.ok ? '스냅샷을 다시 만들고 읽었다' : `스냅샷을 만들지 못했다: ${r.text}`
 }
 
-const paletteOf = (v: View): Palette => {
-  const p = v.palette ?? (cfg.palette as Palette)
-  return (PALETTES as readonly string[]).includes(p) ? (p as Palette) : 'theme'
-}
+const paletteOf = (v: View): Palette => v.palette ?? cfg.palette
 
 async function openPane($: EngineInterface) {
   const pal = paletteOf(normalizeView(await read($, viewA)))
@@ -626,7 +587,7 @@ export const register: Register = (on, options) => {
           </Box>
           <Select key="palette" label="색" value={pal}
             options={PALETTES.map(p => ({ value: p, label: PALETTE_LABEL[p] }))}
-            onSelect={p => { if ((PALETTES as readonly string[]).includes(p)) void setView($, v => ({ ...v, palette: p as Palette })).then(() => openPane($)) }} />
+            onSelect={p => { const next = C.asPalette(p); if (next) void setView($, v => ({ ...v, palette: next })).then(() => openPane($)) }} />
           {line(C.section('사용자 차례', W))}
           <Box columnGap={1}>
             <Button key="cmd-decisions" label={`승인·결정 열기 (${userWait}건)`} variant={userWait ? 'primary' : undefined} onPress={() => setView($, v => ({ ...v, tab: 'decisions' }))} />

@@ -84,9 +84,9 @@
     },
     "palette": {
       "title": "Palette",
-      "description": "터미널 테마, 밤하늘, Dracula, Nord, Catppuccin Mocha, Slate Dark 중 고른다. 명령 탭의 색 선택에서도 바꾼다",
+      "description": "터미널 테마, 밤하늘(남색), 모닥불(따뜻한 갈색), 숲(녹회색), 장미(보랏빛 먹색), 숯(무채색), 종이(밝은 미색) 중 고른다. 명령 탭의 색 선택에서도 바꾼다",
       "type": "string",
-      "options": ["theme", "night", "dracula", "nord", "catppuccin-mocha", "slate-dark"],
+      "options": ["theme", "night", "campfire", "forest", "rose", "charcoal", "paper"],
       "default": "theme"
     }
   }

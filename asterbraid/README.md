@@ -200,7 +200,7 @@ Mod 끄기: `.claude/settings.local.json`에 `{"enabledPlugins": {"asterbraid-da
 | 승인·결정 | 답할 것이 위: 열린 결정(선택지·장단점·추천·선택 버튼, "통합만 대기"·"직접 정함" 표시) → 검토 대기 미리보기(열기·승인·수정 요청 입력 → 한 번 더 확인) → 자리 비운 동안 자동으로 정한 것(최근 3건, [모두 보기]·[모두 이대로 둠]·[이대로 둠]·[다시 정하기]) |
 | 통합·지표 | 통합 브랜치 HEAD, 작업 브랜치와 검증 수, 통합 대기열, 최근 통합 결과, 스케줄러 지표와 Mod 관측(동시 실행, 토큰, 세션 비용 추정) |
 | 활동 | 상태 변화, 통합 결과, 결정, 에이전트 시작·끝, 도구 거부, 경고. 오류·경고만 보기 |
-| 명령 | 버튼·선택기로: 새로고침, 브라우저 대시보드, 배치, Pane 닫기, 갱신 간격 −/+, 색 선택(테마·밤하늘·Dracula·Nord·Catppuccin Mocha·Slate Dark), 사용자 결정 위임(직접 결정·자리 비움·전부 위임과 적용), 설계 검토(끔·deep 설계만·deep마다 묻기), 새 배정 일시 중지·재개, 풀별 동시 실행 한도 −/+. 작업 우선순위 ▲/▼는 작업 탭에서 배정 전 작업을 펼쳐서. 아래에 같은 일을 하는 `/asterbraid` 명령 |
+| 명령 | 버튼·선택기로: 새로고침, 브라우저 대시보드, 배치, Pane 닫기, 갱신 간격 −/+, 색 선택(테마·밤하늘·모닥불·숲·장미·숯·종이), 사용자 결정 위임(직접 결정·자리 비움·전부 위임과 적용), 설계 검토(끔·deep 설계만·deep마다 묻기), 새 배정 일시 중지·재개, 풀별 동시 실행 한도 −/+. 작업 우선순위 ▲/▼는 작업 탭에서 배정 전 작업을 펼쳐서. 아래에 같은 일을 하는 `/asterbraid` 명령 |
 
 ## 명령 (`/asterbraid`)
 모델을 부르지 않고 바로 실행된다(manager가 응답하는 중에도).
@@ -218,7 +218,7 @@ Mod 끄기: `.claude/settings.local.json`에 `{"enabledPlugins": {"asterbraid-da
 | `away [previews]` / `back` | 자리 비움 켜기(미리보기 자동 승인 포함) / 복귀 |
 | `rate 1\|2\|5\|10` | 화면 갱신 간격(초). 고른 값은 다음 세션에도 남는다 |
 | `review off\|deep\|ask` | 설계 검토 끔 / deep 설계만 / deep마다 manager가 묻기 |
-| `palette theme\|night\|dracula\|nord\|catppuccin-mocha\|slate-dark` | 색: 터미널 테마(기본, 밝은 터미널에도 맞는다) / 밤하늘 / Dracula / Nord / Catppuccin Mocha / Slate Dark |
+| `palette theme\|night\|campfire\|forest\|rose\|charcoal\|paper` | 색: 터미널 테마(기본, 밝은 터미널에도 맞는다) / 밤하늘(남색) / 모닥불(따뜻한 갈색) / 숲(녹회색) / 장미(보랏빛 먹색) / 숯(무채색) / 종이(밝은 미색). 모두 본문 7:1·나머지 4.5:1 이상 대비. 예전에 고른 Dracula·Nord·Catppuccin·Slate는 밤하늘로 읽는다 |
 
 브라우저는 Windows `explorer.exe`(PATH에 없으면 `C:\Windows\explorer.exe`), macOS `open`, Linux `xdg-open`으로 연다(셸 없이). 열 수 없으면 사유와 전체 파일 경로를 알려 준다.
 

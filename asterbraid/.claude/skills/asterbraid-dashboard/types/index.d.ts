@@ -73,7 +73,7 @@ export type Decision = {
 }
 
 export type DecisionMode = 'direct' | 'away' | 'all'
-export type Palette = 'theme' | 'night' | 'dracula' | 'nord' | 'catppuccin-mocha' | 'slate-dark'
+export type Palette = 'theme' | 'night' | 'campfire' | 'forest' | 'rose' | 'charcoal' | 'paper'
 
 export type Snapshot = {
   schema: string
