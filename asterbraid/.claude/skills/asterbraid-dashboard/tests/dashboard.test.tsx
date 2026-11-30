@@ -328,6 +328,20 @@ test('Pane의 결정 버튼은 사용자가 누른 선택지만 기록한다', a
   await ui.unmount()
 })
 
+test('승인·결정 탭은 결정 안과 장단점을 자르지 않고 줄바꿈한다', async ($, on) => {
+  const long = '한 릴리스 동안 읽고 경고(환경변수가 없을 때만, Vault로 열어 쓰고 다음 릴리스에서 지운다)'
+  const snap = { ...SNAP, decisions: [{ ...SNAP.decisions[0]!, options: [{ key: 'A', label: long, pros: '기존 설치가 업그레이드 직후에도 뜬다', cons: '전환 코드가 한 릴리스 남는다' }, SNAP.decisions[0]!.options[1]!] }] }
+  engine(on, snap)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-decisions' })
+  const opt = await ui.find({ type: 'Text', text: /A ★추천 .*다음 릴리스에서 지운다\)/ })
+  const pc = await ui.find({ type: 'Text', text: /\+ 기존 설치.*− 전환 코드가 한 릴리스 남는다/ })
+  expect((opt as any)?.props?.wrap).toBe('wrap')
+  expect((pc as any)?.props?.wrap).toBe('wrap')
+  await ui.unmount()
+})
+
 test('preview 명령은 등록된 미리보기 폴더 안의 파일만 브라우저로 연다', async ($, on) => {
   const evil = { ...SNAP, tasks: SNAP.tasks.map(t => (t.id === 'UI' ? { ...t, preview: { ...t.preview, versions: [{ n: 1, file: '/etc/evil.html', at: '', sha256: SHA1 }] } } : t)) }
   const calls = engine(on, evil)

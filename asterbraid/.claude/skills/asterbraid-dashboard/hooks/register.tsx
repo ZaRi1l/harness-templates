@@ -554,6 +554,8 @@ export const register: Register = (on, options) => {
       </Text>
     )
     const line = (l: C.Line) => <Text wrap="truncate">{l.map(seg)}</Text>
+    /** 잘리면 판단이 안 되는 줄(결정 안·장단점)은 줄바꿈해 다 보인다. */
+    const wline = (l: C.Line) => <Text wrap="wrap">{l.map(seg)}</Text>
     const lines = (ls: C.Line[]) => <Box flexDirection="column">{ls.map(line)}</Box>
     const can = cfg.allowActions
 
@@ -697,8 +699,8 @@ export const register: Register = (on, options) => {
               <Text {...plainP} wrap="wrap">{d.question}</Text>
               {d.options.map(o => (
                 <Box key={`opt-${d.id}-${o.key}`} flexDirection="column">
-                  {line([{ text: `  ${o.key}${o.key === d.recommend ? ' ★추천' : ''} `, bold: true, tone: o.key === d.recommend ? 'ok' : 'plain' }, { text: o.label }])}
-                  {(o.pros || o.cons) && line([{ text: `    + ${o.pros || '-'}  − ${o.cons || '-'}`, tone: 'dim' }])}
+                  {wline([{ text: `  ${o.key}${o.key === d.recommend ? ' ★추천' : ''} `, bold: true, tone: o.key === d.recommend ? 'ok' : 'plain' }, { text: o.label }])}
+                  {(o.pros || o.cons) && wline([{ text: `    + ${o.pros || '-'}  − ${o.cons || '-'}`, tone: 'dim' }])}
                 </Box>
               ))}
               {d.why && <Text {...dimP} wrap="wrap">추천 이유: {d.why}</Text>}
