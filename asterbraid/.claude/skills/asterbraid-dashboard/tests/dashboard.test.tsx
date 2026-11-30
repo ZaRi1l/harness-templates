@@ -237,6 +237,7 @@ const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boole
   on('fs.read', (_, e) => ({ value: e.path.endsWith('.md') ? '# 설계\n계약 본문' : typeof calls.live.snap === 'string' ? calls.live.snap : JSON.stringify(calls.live.snap) }))
   let spawned = 0
   on('agent.spawn', () => (opts.teammateOnly ? { model: 'sonnet', teammateId: `mate-${++spawned}@team` } : { model: 'sonnet', agentId: `ag-${++spawned}` }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
   return calls
 }
 
@@ -915,6 +916,41 @@ test('e2e7: turn.complete는 목록에 없는 검토자를 대기로 옮기고 �
   expect(C.applyAgentList(runs, [], 100)[0]?.status).toBe('running')
   expect(C.anomalies(null, next, 1000, 200).some(a => a.agentId === 'reviewer')).toBe(false)
   expect(C.applyTurnComplete([run({ status: 'failed' })], 'a1', 100)[0]?.status).toBe('failed')
+})
+
+test('e2e9: 서브에이전트의 turn.complete가 오면 Pane의 실행 수에서 빠진다(훅이 실제로 연결돼 있다)', async ($, on) => {
+  const calls = engine(on)
+  await start($)
+  await spawn($, '[auto-task id=API pool=review attempt=1]\n설계 검토', 'verifier', '설계 검토')
+  await spawn($, '[auto-task id=UI pool=implement attempt=1]\n구현', 'implementer', 'UI 구현')
+  await $.turn.complete({ answer: '검토 끝', durationMs: 1, isAborted: false, turnId: 't1', agentId: 'ag-1', reason: 'answer' })
+  await calls.clock.advance(2_000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-agents' })
+  expect(await ui.find({ type: 'Text', text: /실행 중 1 · / })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /verifier\s+설계 검토 \(팀원 대기\)/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('e2e9: 이벤트를 놓친 실행은 스냅샷 기록으로만 정리한다(완료·취소 작업, 시작 뒤 기록된 설계 검토 판정)', async () => {
+  const at = (s: string) => Date.parse(s)
+  const snap = { ...SNAP, tasks: [
+    task({ id: 'DONE', state: 'COMPLETED' }),
+    task({ id: 'REV', state: 'READY', design_review: { verdict: 'PASS', by: 'v', at: '2026-11-24T10:30:00+09:00' } }),
+    task({ id: 'REDO', state: 'PENDING', review_pending: true, design_review: { verdict: 'FAIL', by: 'v', at: '2026-11-24T10:30:00+09:00' } }),
+    task({ id: 'LIVE', state: 'IMPLEMENTING' }),
+  ] }
+  const runs = [
+    run({ agentId: 'impl-done', task: 'DONE', pool: 'implement' }),
+    run({ agentId: 'rev-old', task: 'REV', pool: 'review', startedMs: at('2026-11-24T10:00:00+09:00') }),
+    run({ agentId: 'rev-new', task: 'REDO', pool: 'review', startedMs: at('2026-11-24T11:00:00+09:00') }), // 판정 뒤 다시 시작한 검토
+    run({ agentId: 'impl-live', task: 'LIVE', pool: 'implement' }),
+    run({ agentId: 'unlinked', task: null, pool: null }),
+  ]
+  const next = C.settleBySnapshot(runs, snap, 5)
+  expect(next.map(r => `${r.agentId}:${r.status}`)).toEqual(['impl-done:idle', 'rev-old:idle', 'rev-new:running', 'impl-live:running', 'unlinked:running'])
+  expect(next[0]?.endedMs).toBe(5)
+  expect(C.settleBySnapshot(runs, null, 5)).toEqual(runs)
 })
 
 test('e2e7: 실행 중 설계 검토는 대기 대신 검토로 보이고 보류는 시작 가능한 작업 아래다', async () => {

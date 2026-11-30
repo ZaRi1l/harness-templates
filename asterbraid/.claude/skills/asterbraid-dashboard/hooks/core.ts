@@ -566,6 +566,27 @@ export const applyAgentList = (runs: Run[], agents: readonly AgentSeen[], now: n
 export const applyTurnComplete = (runs: Run[], agentId: string, now: number): Run[] =>
   runs.map(r => r.agentId === agentId && r.status === 'running' ? { ...r, status: 'idle', endedMs: now } : r)
 
+/**
+ * turn.complete를 놓친 실행(리로드 전, 다른 경로로 끝남)을 스케줄러 기록으로만 정리한다.
+ * 작업이 완료·취소됐거나, 설계 검토 판정이 그 검토 실행이 시작된 뒤에 기록됐으면 일을 마친 것이다(대기로 둔다).
+ * 목록에 없다는 이유만으로는 끝난 것으로 보지 않는다(격리 실행은 목록에 안 보일 수 있다). 판정 뒤 다시 시작한 검토는 그대로 둔다.
+ */
+export const settleBySnapshot = (runs: Run[], snap: Snapshot | null, now: number): Run[] => {
+  if (!snap) return runs
+  const byId = new Map(snap.tasks.map(t => [t.id, t]))
+  let changed = false
+  const next = runs.map(r => {
+    const t = r.status === 'running' && r.task ? byId.get(r.task) : undefined
+    if (!t) return r
+    const reviewedAt = r.pool === 'review' ? ms(t.design_review?.at ?? null) : null
+    const done = isDone(t) || (reviewedAt !== null && reviewedAt >= r.startedMs)
+    if (!done) return r
+    changed = true
+    return { ...r, status: 'idle' as const, endedMs: now }
+  })
+  return changed ? next : runs
+}
+
 export const slotUsed = (snap: Snapshot) => POOLS.reduce((n, p) => n + (snap.slots[p]?.used ?? 0), 0)
 export const openDecisions = (snap: Snapshot | null): Decision[] => (snap?.decisions ?? []).filter(d => d.state === 'OPEN')
 export const awaiting = (snap: Snapshot | null) => (snap?.tasks ?? []).filter(t => t.state === 'AWAITING_APPROVAL')

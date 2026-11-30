@@ -194,6 +194,9 @@ async function observe($: EngineInterface) {
     const agents = await $.agent.list().catch(() => null) // 목록을 못 읽으면 바꾸지 않는다(모두 끝난 것으로 오해하지 않게)
     const now = await $.clock.now()
     if (agents) await update($, runsA, list => C.applyAgentList(C.listOf<Run>(list), agents, now))
+    // turn.complete를 놓친 실행은 스케줄러 기록(완료 작업·검토 판정)으로만 정리한다
+    const snap = await read($, snapA)
+    await update($, runsA, list => C.settleBySnapshot(C.listOf<Run>(list), snap, now))
   }
   // 작업별 토큰은 세션을 다시 열어도 남게 $.store에 둔다
   const root = (await read($, metaA)).root
@@ -443,6 +446,23 @@ export const register: Register = (on, options) => {
       await flush($)
     } catch {
       // 보고서 전달은 그대로 둔다
+    }
+    return done
+  }).catch(($, e, next) => next(e))
+
+  // 서브에이전트가 한 번의 일을 마쳤다(spawn은 시작 때 끝나고, 답은 여기로 온다). 다시 불릴 수 있어 종료가 아닌 대기로 둔다
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    try {
+      if (e.agentId) {
+        ensureTimer($)
+        const now = await $.clock.now()
+        const id = e.agentId
+        await update($, runsA, list => C.applyTurnComplete(C.listOf<Run>(list), id, now))
+        await flush($)
+      }
+    } catch {
+      // 답 전달은 그대로 둔다
     }
     return done
   }).catch(($, e, next) => next(e))
