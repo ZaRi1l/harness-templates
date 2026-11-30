@@ -826,6 +826,12 @@ def cmd_decide(a, root, cfg):
                 raise Refused(f"작업이 없다: {missing}")
             if a.kind not in DECISION_KINDS:
                 raise Refused(f"kind는 {DECISION_KINDS} 중 하나다")
+            # Silo D-26: 장단점 없이 연 결정은 위임 중에 정해지면 사용자가 다시 볼 때 판단 근거가 없다
+            bare = [k for k in labels if not (pros.get(k) or cons.get(k))]
+            if bare:
+                raise Refused(f"선택지마다 장단점을 준다(--pros 'KEY: …' 또는 --cons 'KEY: …'). 없는 선택지: {bare}")
+            if a.recommend and not a.why.strip():
+                raise Refused("추천하면 이유(--why)를 준다")
             decisions[a.id] = {
                 "id": a.id, "title": a.title, "question": a.question, "kind": a.kind, "tasks": tasks,
                 "options": [{"key": k, "label": v, "pros": pros.get(k, ""), "cons": cons.get(k, "")}

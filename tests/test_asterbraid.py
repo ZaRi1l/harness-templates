@@ -159,6 +159,15 @@ class TestDecisions(ModsCase):
         self.ok("decide", "cancel", "D-2", "--reason", "요구사항 변경")
         self.assertEqual(self.task(self.snapshot(), "UI")["decisions_open"], [])
 
+    def test_thin_decision_is_refused(self):
+        """Silo D-26: 장단점 없는 선택지로 연 결정을 위임 중에 정해, 다시 볼 때 판단 근거가 없었다."""
+        self.add("UI", paths="ui/")
+        base = ["decide", "add", "--id", "D-2", "--title", "t", "--question", "q", "--tasks", "UI", "--kind", "ux",
+                "--option", "A: a", "--option", "B: b"]
+        self.assertIn("['B']", self.refused(*base, "--pros", "A: 빠르다"))  # B에 장단점이 없다
+        self.assertIn("--why", self.refused(*base, "--pros", "A: 빠르다", "--cons", "B: 느리다", "--recommend", "A"))
+        self.ok(*base, "--pros", "A: 빠르다", "--cons", "B: 느리다", "--recommend", "A", "--why", "속도")
+
     def test_open_decision_blocks_merge(self):
         self.ready_to_merge("A")
         self.decide("D-9", tasks="A")
@@ -359,7 +368,8 @@ class TestAwayMode(ModsCase):
 
     def decide(self, did="D-1", kind="ux", tasks="UI", recommend="A"):
         args = ["decide", "add", "--id", did, "--title", "레이아웃", "--question", "어느 안?", "--tasks", tasks,
-                "--option", "A: 카드", "--option", "B: 표", "--kind", kind, "--why", "모바일 비중"]
+                "--option", "A: 카드", "--option", "B: 표", "--pros", "A: 한눈에", "--cons", "B: 좁은 화면",
+                "--kind", kind, "--why", "모바일 비중"]
         if recommend:
             args += ["--recommend", recommend]
         return self.ok(*args)
@@ -421,7 +431,8 @@ class TestAwayMode(ModsCase):
 class TestDecisionPolicy(ModsCase):
     def decide(self, did="D-1", kind="data", recommend="A", ask_user=False):
         args = ["decide", "add", did, "--kind", kind, "--option", "A: recommended",
-                "--option", "B: alternative", "--why", "recorded rationale", "--evidence", "design.md"]
+                "--option", "B: alternative", "--pros", "A: simple", "--cons", "B: slower",
+                "--why", "recorded rationale", "--evidence", "design.md"]
         if recommend:
             args += ["--recommend", recommend]
         if ask_user:
@@ -1087,7 +1098,8 @@ class TestDecisionHolds(ModsCase):
 
     def decide(self, did="D-1", tasks="A", kind="architecture", *extra):
         return self.ok("decide", "add", "--id", did, "--title", "저장", "--question", "어디에?", "--tasks", tasks,
-                       "--option", "A: 새 테이블", "--option", "B: 기존 표", "--kind", kind, "--recommend", "A",
+                       "--option", "A: 새 테이블", "--option", "B: 기존 표", "--pros", "A: 분리", "--cons", "B: 섞인다",
+                       "--kind", kind, "--recommend", "A",
                        "--why", "분리", *extra)
 
     def test_ask_user_refuses_adopt(self):
@@ -1128,7 +1140,7 @@ class TestNextAttention(ModsCase):
         self.ok("fail", "A", "--reason", "verifier FAIL")
         self.add("B", paths="b/")
         self.ok("decide", "add", "--id", "D-1", "--title", "t", "--question", "q", "--tasks", "B",
-                "--option", "A: a", "--option", "B: b")
+                "--option", "A: a", "--option", "B: b", "--pros", "A: p", "--cons", "B: c")
         for pool in ("merge", "verify", "research", "implement"):
             with self.subTest(pool=pool):
                 att = self.ok("next", "--pool", pool)["attention"]
@@ -1186,7 +1198,8 @@ class TestDesignReview(ModsCase):
         self.ok("review-mode", "ask")
         self.assertEqual(self.designed()["state"], "PENDING")
         self.ok("decide", "add", "--id", "D-R", "--title", "설계 검증", "--question", "받을까?", "--tasks", "A",
-                "--option", "Y: 받는다", "--option", "N: 건너뛴다", "--kind", "direction", "--recommend", "Y")
+                "--option", "Y: 받는다", "--option", "N: 건너뛴다", "--pros", "Y: 안전", "--cons", "N: 위험",
+                "--kind", "direction", "--recommend", "Y", "--why", "설계 위험")
         self.assertIn("D-R", self.refused("design-review", "A", "--skip", "--decision", "D-R"))
         self.ok("decide", "answer", "D-R", "--choice", "N")
         self.assertEqual(self.ok("design-review", "A", "--skip", "--decision", "D-R")["state"], "READY")
