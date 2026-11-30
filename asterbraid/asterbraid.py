@@ -45,6 +45,13 @@ def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def matches_lock(path: Path, recorded: str) -> bool:
+    """설치 기록의 해시와 같은 파일인가. 9e15a71 이전 기록은 줄바꿈을 그대로 둔 원본 바이트(Windows면 CRLF)의 해시라
+    LF·CRLF 형태도 함께 본다(e2e9: 이 둘을 보지 않아 손대지 않은 파일이 모두 '확인 필요'가 됐다). 적용 뒤에는 새 해시로 기록된다."""
+    lf = path.read_bytes().replace(b"\r\n", b"\n")
+    return recorded in {hashlib.sha256(lf).hexdigest(), hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest()}
+
+
 def harness_files() -> dict:
     """템플릿의 하네스 파일: 상대 경로 → 원본."""
     out = {}
@@ -103,7 +110,7 @@ def plan(target: Path, mode: str) -> tuple[list, dict]:
         cur = sha(dst)
         if cur == new:
             files[rel] = new
-        elif rel in old and cur == old[rel]:
+        elif rel in old and matches_lock(dst, old[rel]):
             acts.append(("copy", rel, "새 버전"))
             files[rel] = new
         else:
@@ -112,7 +119,7 @@ def plan(target: Path, mode: str) -> tuple[list, dict]:
                 files[rel] = old[rel]
     for rel, h in old.items():
         if rel not in files and (target / rel).is_file():
-            if sha(target / rel) == h:
+            if matches_lock(target / rel, h):
                 acts.append(("remove", rel, "템플릿에서 빠졌다"))
             else:
                 acts.append(("keep", rel, "템플릿에서 빠졌지만 직접 고친 파일이라 남겼다"))

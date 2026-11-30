@@ -932,6 +932,18 @@ test('e2e9: 서브에이전트의 turn.complete가 오면 Pane의 실행 수에�
   await ui.unmount()
 })
 
+test('e2e9: 작업 탭(Pane)에서도 설계 검토 중인 작업이 대기가 아니라 설계 검토로 보인다', async ($, on) => {
+  const snap = { ...SNAP, tasks: [task({ id: 'DSN', state: 'PENDING', review_pending: true, title: '계약 설계' })] }
+  engine(on, snap)
+  await start($)
+  await spawn($, '[auto-task id=DSN pool=review attempt=1]\n설계 검토', 'verifier', '설계 검토')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-tasks' })
+  expect(await ui.find({ type: 'Text', text: /⋯ 설계 검토 진행 중/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^설계 검토\s*$/ })).toBeDefined() // 상태 칸
+  await ui.unmount()
+})
+
 test('e2e9: 이벤트를 놓친 실행은 스냅샷 기록으로만 정리한다(완료·취소 작업, 시작 뒤 기록된 설계 검토 판정)', async () => {
   const at = (s: string) => Date.parse(s)
   const snap = { ...SNAP, tasks: [

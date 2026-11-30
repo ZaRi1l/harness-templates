@@ -891,6 +891,32 @@ class TestInstaller(unittest.TestCase):
         self.assertEqual((self.target / ".claude/hooks/verify.config.json").read_text(encoding="utf-8"), "{}")  # 프로젝트 설정
         self.assertFalse((self.target / ".claude/agents/researcher.md").exists())
 
+    def test_update_accepts_lock_written_with_crlf_hashes(self):
+        """e2e9: 9e15a71 이전 설치 프로그램은 Windows 템플릿 체크아웃(CRLF)의 원본 바이트로 해시를 기록했다.
+        줄바꿈을 무시하는 해시로 바꾼 뒤 그 기록이 하나도 맞지 않아, 손대지 않은 파일 13개가 '확인 필요'로 남았다."""
+        import hashlib
+        import shutil
+        tpl = self.tmp / "tpl"
+        shutil.copytree(self.TEMPLATE, tpl)
+        self.ok("install", str(self.target), "--apply", template=tpl)
+        lock_path = self.target / ".claude/asterbraid.lock.json"
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        for rel in lock["files"]:  # 예전 Windows 설치본: 파일도 CRLF, 기록도 CRLF 원본 해시
+            p = self.target / rel
+            crlf = p.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            p.write_bytes(crlf)
+            lock["files"][rel] = hashlib.sha256(crlf).hexdigest()
+        lock_path.write_text(json.dumps(lock), encoding="utf-8")
+        with (tpl / ".claude/agents/manager.md").open("a", encoding="utf-8") as fh:
+            fh.write("\n새 버전\n")
+        (tpl / ".claude/agents/researcher.md").unlink()
+        plan = self.ok("update", str(self.target), template=tpl)
+        self.assertNotIn("확인 필요", plan)  # 손대지 않은 파일을 사용자가 고친 것으로 보지 않는다
+        self.ok("update", str(self.target), "--apply", template=tpl)
+        self.assertTrue((self.target / ".claude/agents/manager.md").read_text(encoding="utf-8").endswith("새 버전\n"))
+        self.assertFalse((self.target / ".claude/agents/researcher.md").exists())  # 템플릿에서 빠진 파일도 지운다
+        self.ok("check", str(self.target), template=tpl)
+
     def load_tool(self, template=None):
         import importlib.util
         spec = importlib.util.spec_from_file_location("asterbraid_tool", (template or self.TEMPLATE) / "asterbraid.py")

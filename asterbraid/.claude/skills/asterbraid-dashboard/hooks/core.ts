@@ -35,7 +35,6 @@ export const PALETTE_LABEL: Record<Palette, string> = {
 const PALETTE_BG: Record<Palette, string | undefined> = {
   theme: undefined, night: '#141a2b', campfire: '#282624', forest: '#2d353b', rose: '#1f1d2a', charcoal: '#1e1e1e', paper: '#f5efe0',
 }
-export const NIGHT_BG = PALETTE_BG.night ?? ''
 export const paletteBackground = (p: Palette): string | undefined => PALETTE_BG[p]
 const TONES: Record<Palette, Record<Tone, string | undefined>> = {
   theme: { ok: 'success', warn: 'warning', err: 'error', accent: 'claude', info: 'suggestion', dim: undefined, plain: undefined },

@@ -806,7 +806,7 @@ export const register: Register = (on, options) => {
         </Box>
         {view.taskMode === 'timeline'
           ? lines(C.timelineLines(snap, now, W))
-          : C.queueLines(snap, view.filter, view.expanded, W, view.showDoneTasks, tok).map((r, i) =>
+          : C.queueLines(snap, view.filter, view.expanded, W, view.showDoneTasks, tok, runs).map((r, i) =>
               r.id ? (
                 <Box key={`qr-${r.id}`} flexDirection="column">
                   <Button key={`q-${r.id}`} plain onPress={() => setView($, v => ({ ...v, expanded: v.expanded === r.id ? null : (r.id ?? null) }))}>
