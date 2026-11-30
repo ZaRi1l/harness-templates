@@ -18,6 +18,11 @@ tree's own git dir (per worktree):
   git -C <worktree> rev-parse --path-format=absolute --git-path claude-verify-report.json
   git -C <worktree> rev-parse --path-format=absolute --git-path claude-verify-history.jsonl
 
+One test run per tree at a time: a run holds <git dir>/claude-verify.lock while testing. A later run on
+the same tree waits (hook: 30s, manual: timeout_s + 60s, or config lock_wait_s), then reuses the result
+the other run just recorded for this exact tree (even with --force), else tests itself. Waiting past the
+limit is BLOCKED. A lock older than timeout_s + 120s is treated as abandoned and taken over.
+
 Target selection (verifies the tree the agent actually worked in, not the main checkout):
   --target DIR  >  $VERIFY_TARGET_DIR  >  last cwd recorded in the subagent transcript
   (when it differs from the hook cwd)  >  hook input "cwd"  >  current directory
@@ -60,6 +65,7 @@ DEFAULTS = {
     "success_pattern": None,
     "blocked_patterns": [],
     "preflight": [],
+    "lock_wait_s": None,
 }
 
 MAX_REPORT_CHARS = 6000
@@ -67,6 +73,7 @@ STATE_NAME = "claude-verify-state.json"
 LOG_NAME = "claude-verify-last.log"
 REPORT_NAME = "claude-verify-report.json"
 HISTORY_NAME = "claude-verify-history.jsonl"
+LOCK_NAME = "claude-verify.lock"
 
 CFG: dict = {}
 REPORT: dict = {}
@@ -95,6 +102,7 @@ def finish(status: str, code: int, message: str) -> int:
         duration_s=round(time.time() - T0, 1),
     )
     print(f"[verify] {status}: {message}", file=sys.stderr)
+    release_lock()
     report_path = PATHS.get("report")
     if report_path:
         try:
@@ -142,7 +150,55 @@ def set_report_paths(root: Path) -> None:
         history=git_path(root, HISTORY_NAME),
         state=git_path(root, STATE_NAME),
         log=git_path(root, LOG_NAME),
+        lock=git_path(root, LOCK_NAME),
     )
+
+
+def lock_age(path: Path) -> float:
+    try:
+        return time.time() - float(json.loads(path.read_text(encoding="utf-8"))["started"])
+    except (OSError, ValueError, KeyError, TypeError):
+        try:
+            return time.time() - path.stat().st_mtime
+        except OSError:
+            return 0.0  # just released; the next open attempt decides
+
+
+def acquire_lock(wait_s: float, stale_s: float):
+    """True: got it at once. False: got it after waiting for another run. None: still busy after wait_s."""
+    path, deadline, waited = PATHS["lock"], time.time() + wait_s, False
+    while True:
+        try:
+            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if lock_age(path) > stale_s:
+                msg = f"took over a stale verify lock (older than {stale_s:.0f}s): {path}"
+                REPORT["warnings"].append(msg)
+                log(f"WARNING: {msg}")
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+                continue
+            if time.time() >= deadline:
+                return None
+            if not waited:
+                log(f"another verify run is testing this tree; waiting up to {wait_s:.0f}s ({path})")
+            waited = True
+            time.sleep(1)
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"pid": os.getpid(), "started": time.time(), "event": REPORT.get("event")}, fh)
+        PATHS["lock_held"] = True
+        return not waited
+
+
+def release_lock() -> None:
+    if PATHS.pop("lock_held", False):
+        try:
+            PATHS["lock"].unlink()
+        except OSError as e:
+            log(f"warning: could not remove lock {PATHS['lock']}: {e}")
 
 
 def load_config() -> dict:
@@ -453,7 +509,31 @@ def main() -> int:
                                          f"Tests are still failing - see {PATHS['log']}")
             return finish("FAIL", 2, f"unchanged since the last failing run:\n{state.get('detail', '')}")
 
-    changed = sorted({p for _, p in dirty} | set(committed))
+    # Two runs testing one tree at once break each other (shared build dirs, ports): take turns.
+    timeout = int(os.environ.get("VERIFY_TIMEOUT") or CFG["timeout_s"])
+    wait_s = CFG["lock_wait_s"]
+    if wait_s is None:
+        wait_s = 30 if REPORT["event"] != "manual" else timeout + 60
+    waiting_since = int(time.time())
+    got = acquire_lock(float(wait_s), float(timeout + 120))
+    if got is None:
+        return finish("BLOCKED", fail_code,
+                      f"another verify run has been testing this tree for over {wait_s}s; "
+                      f"run again after it finishes (lock: {PATHS['lock']})")
+    if got is False and not args.only:
+        fresh = load_state()
+        try:
+            fresh_at = datetime.fromisoformat(fresh["time"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            fresh_at = 0
+        if fresh.get("fingerprint") == fp and fresh_at >= waiting_since:
+            REPORT.update(command=fresh.get("command"), scope="full", cached=True)
+            if fresh.get("result") == "PASS":
+                return finish("SKIP", 0, f"waited for a concurrent run of this exact tree; it passed ({fresh.get('detail', '')})")
+            if fresh.get("result") == "FAIL":
+                return finish("FAIL", fail_code, f"waited for a concurrent run of this exact tree; it failed:\n{fresh.get('detail', '')}")
+
+    changed =sorted({p for _, p in dirty} | set(committed))
     if changed:
         more = f" (+{len(changed) - 15} more)" if len(changed) > 15 else ""
         log(f"relevant changes: {', '.join(changed[:15])}{more}")
@@ -471,7 +551,6 @@ def main() -> int:
                       + "\n  - ".join(problems)
                       + "\nDo not install packages or weaken tests to get past this; report BLOCKED.")
 
-    timeout = int(os.environ.get("VERIFY_TIMEOUT") or CFG["timeout_s"])
     log(f"running: {' '.join(cmd)} (cwd={root}, timeout={timeout}s)")
     started = time.time()
     try:

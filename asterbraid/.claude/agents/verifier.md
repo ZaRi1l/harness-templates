@@ -24,6 +24,8 @@ worktree나 커밋이 없으면 판정하지 말고 manager에게 보고한다. 
 1. `git -C <worktree> rev-parse HEAD`가 받은 커밋과 같은지, `status --short`가 비었는지 확인한다. 다르면 보고하고 멈춘다.
 2. `git -C <worktree> diff <통합 브랜치>...HEAD`를 모두 읽는다. 완료 기준을 충족하는지, 테스트를 약화하지 않았는지 본다.
 3. 메인 체크아웃에서 `uv run --no-project --offline python .claude/hooks/verify.py --target <worktree> --force`로 전체 테스트를 다시 돌린다.
+   바뀐 파일이 테스트 대상이 아니어도(e2e·문서만) 건너뛰지 않는다. `integrate.py`는 이 실행의 PASS 보고서가 없으면 통합하지 않는다.
+   다른 검증자가 같은 worktree를 돌리는 중이면 verify.py가 기다렸다가 그 결과를 쓴다. 따로 다시 돌리거나 중간에 끊지 않는다.
 4. 맡은 관점으로 의미를 검토한다. `CLAUDE.md`의 "도메인 검토 기준"을 쓰고, 비어 있으면 경계값·빈 값·오류 처리·하위 호환을 본다.
    핵심 주장 1~3개는 임시 데이터로 직접 재현한다(코드 읽기와 테스트 통과만으로 끝내지 않는다).
    승인된 미리보기가 있으면 `preview-workflow` 스킬의 "verifier가 쓸 때"대로 승인 버전·해시를 확인하고 구현과 비교한다.

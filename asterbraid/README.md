@@ -79,7 +79,7 @@ CLAUDE.md                                   프로젝트 규칙 (TODO 채우기,
 .claude/hooks/sched.py                      스케줄러 명령 (+ 결정·일시 중지·우선순위·자리 비움·설계 검토)
 .claude/hooks/sched_store.py, sched_rules.py, sched_view.py   저장·잠금·git / 상태 규칙 / 지표·스냅샷 (sched.py가 불러 쓴다)
 .claude/hooks/integrate.py                  통합 엔진 (+ 결정 대기 거부, 통합 뒤 스냅샷)
-.claude/hooks/verify.py                     테스트 검증 (모든 템플릿과 같은 파일)
+.claude/hooks/verify.py                     테스트 검증 (모든 템플릿과 같은 파일. 같은 트리는 한 번에 하나만 테스트하고, 나중 실행은 기다렸다가 같은 트리의 방금 결과를 쓴다)
 .claude/hooks/auto.config.json, verify.config.json
 .claude/agents/                             manager, researcher, architect, designer, implementer, verifier
 .claude/skills/asterbraid-dashboard/        관제 Mod (Claude Code 플러그인, 자동 로드)

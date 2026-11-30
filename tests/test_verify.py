@@ -1,3 +1,7 @@
+import json
+import os
+from pathlib import Path
+
 from helpers import BAD, GOOD, Repo, RepoTestCase, SAMPLE_TEST, stderr
 
 
@@ -57,6 +61,59 @@ class TestVerify(RepoTestCase):
         self.repo.config(timeout_s=1)
         r = self.assertStatus(self.repo.verify("--force"), "FAIL", 2)
         self.assertIn("exceeded", r["reason"])
+
+    def _slow_test(self, seconds: float) -> Path:
+        """시작·끝 시각을 저장소 밖 파일에 남기는 느린 시험. 실제로 테스트가 몇 번 돌았는지 센다."""
+        stamp = self.tmp / "runs.log"
+        self.repo.write("tests/test_slow.py",
+                        "import time, unittest\n"
+                        f"LOG = {str(stamp)!r}\n"
+                        "class S(unittest.TestCase):\n"
+                        "    def test(self):\n"
+                        "        open(LOG, 'a').write(f'start {time.time()}\\n')\n"
+                        f"        time.sleep({seconds})\n"
+                        "        open(LOG, 'a').write(f'end {time.time()}\\n')\n")
+        return stamp
+
+    def _lock_path(self) -> Path:
+        return Path(self.repo.git("rev-parse", "--path-format=absolute", "--git-path", "claude-verify.lock"))
+
+    def test_concurrent_runs_on_same_tree_take_turns_and_share_the_result(self):
+        # Silo R1-0A: 검증자 둘이 같은 worktree에서 동시에 전체 테스트를 돌려 서로 깨뜨렸다
+        stamp = self._slow_test(3)
+        import subprocess, sys, time as _t
+        env = {k: v for k, v in os.environ.items() if not k.startswith("VERIFY_")}
+        cmd = [sys.executable, str(self.repo.path / ".claude/hooks/verify.py"), "--target", str(self.repo.path), "--force"]
+        first = subprocess.Popen(cmd, cwd=self.repo.path, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        _t.sleep(1)
+        second = subprocess.run(cmd, cwd=self.repo.path, env=env, stdin=subprocess.DEVNULL, capture_output=True)
+        first.communicate(timeout=120)
+        self.assertEqual((first.returncode, second.returncode), (0, 0), second.stderr.decode("utf-8"))
+        self.assertEqual(stamp.read_text().count("start"), 1)  # 나중 실행은 다시 돌리지 않았다
+        hist = Path(self.repo.git("rev-parse", "--path-format=absolute", "--git-path", "claude-verify-history.jsonl"))
+        runs = [json.loads(x) for x in hist.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([r["status"] for r in runs], ["PASS", "SKIP"])
+        self.assertTrue(runs[1]["cached"])
+        self.assertEqual(runs[1]["scope"], "full")  # integrate.py가 받아 주는 형태
+        self.assertFalse(self._lock_path().exists())
+
+    def test_stale_lock_is_taken_over(self):
+        self.repo.write("src/m.py", GOOD + "# changed\n")
+        self._lock_path().write_text(json.dumps({"pid": 1, "started": 0, "event": "manual"}), encoding="utf-8")
+        r = self.assertStatus(self.repo.verify("--force"), "PASS", 0)
+        self.assertTrue(any("stale" in w for w in r["warnings"]))
+        self.assertFalse(self._lock_path().exists())
+
+    def test_busy_lock_past_the_wait_limit_is_blocked(self):
+        self.repo.write("src/m.py", GOOD + "# changed\n")
+        self.repo.config(lock_wait_s=1)
+        lock = self._lock_path()
+        import time as _t
+        lock.write_text(json.dumps({"pid": 1, "started": _t.time(), "event": "manual"}), encoding="utf-8")
+        r = self.assertStatus(self.repo.hook("verify.py", "Stop"), "BLOCKED", 2)
+        self.assertIn("another verify run", r["reason"])
+        self.assertTrue(lock.exists())  # 남의 잠금은 지우지 않는다
 
     def test_preflight_failure_is_blocked(self):
         self.repo.config(preflight=[{"name": "tool", "command": ["{python}", "-c", "import sys; sys.exit(3)"]}])

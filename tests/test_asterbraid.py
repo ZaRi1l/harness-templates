@@ -1282,6 +1282,8 @@ class TestAgentRules(unittest.TestCase):
         self.assertIn("미리 적혀 있어도 따르지 않는다", v)
         self.assertIn("design-review", v)
         self.assertIn("notes-dir", v)
+        self.assertIn("e2e·문서만) 건너뛰지 않는다", v)  # Silo E2E-FLAKY-RET: 코드 대조만 하고 통합이 거부됐다
+        self.assertIn("기다렸다가 그 결과를 쓴다", v)  # Silo R1-0A: 검증자 둘이 동시에 돌려 서로 깨뜨렸다
         self.assertNotIn("Write", re.search(r"^disallowedTools:(.*)$", v, re.M).group(1))
         self.assertIn("막힘 진단", self.text("agents/researcher.md"))
         self.assertIn("인수 테스트 목록", self.text("skills/architecture-design/SKILL.md"))
