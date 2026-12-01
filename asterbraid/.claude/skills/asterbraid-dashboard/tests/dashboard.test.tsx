@@ -1036,17 +1036,26 @@ test('남은 일: 스냅샷에 없으면 빈 목록, 종류별로 묶고 출처�
   expect('snap' in parsed && parsed.snap.backlog).toEqual([]) // 옛 sched.py가 만든 스냅샷도 읽는다
   expect(C.backlogLines({ ...SNAP, backlog: [] }, 80).map(l => l.map(s => s.text).join('')).join('\n')).toContain('남은 일이 없다')
   const snap = { ...SNAP, backlog: [
-    { item: 'main 반영', kind: '사용자가 할 일', source: 'reports/a.md §7' },
     { item: 'e2e 임시 폴더 분리', kind: '후속 작업 후보', source: 'reports/a.md §8' },
+    { item: 'dataport jar 의존성 승인', kind: '다음에 정할 결정', source: 'docs/dataport/04 §12.3' },
+    { item: 'main 반영', kind: '사용자가 할 일', source: 'reports/a.md §7' },
     { item: '환경 변수 옮기기', kind: '사용자가 할 일', source: 'reports/a.md §7' },
   ] }
-  const text = C.backlogLines(snap, 80).map(l => l.map(s => s.text).join(''))
-  const user = text.findIndex(l => l.includes('사용자가 할 일 2'))
-  const next = text.findIndex(l => l.includes('후속 작업 후보 1'))
-  expect(user).toBeGreaterThanOrEqual(0)
-  expect(next).toBeGreaterThan(user)
-  expect(text.slice(user, next).join('\n')).toContain('환경 변수 옮기기') // 같은 종류는 한곳에 모인다
-  expect(text.join('\n')).toContain('출처 reports/a.md §8')
+  const lines = C.backlogLines(snap, 80)
+  const text = lines.map(l => l.map(s => s.text).join(''))
+  expect(text[0]).toContain('읽기 전용') // 안내는 작업 탭처럼 맨 위
+  const at = (s: string) => text.findIndex(l => l.includes(s))
+  // 사용자 손이 필요한 것부터: 할 일 → 결정 → 나머지. 소제목 개수는 다른 탭처럼 "N건"
+  expect(at('사용자가 할 일 2건')).toBeGreaterThanOrEqual(0)
+  expect(at('사용자가 할 일 2건')).toBeLessThan(at('다음에 정할 결정 1건'))
+  expect(at('다음에 정할 결정 1건')).toBeLessThan(at('후속 작업 후보 1건'))
+  expect(text.slice(at('사용자가 할 일 2건'), at('다음에 정할 결정 1건')).join('\n')).toContain('환경 변수 옮기기') // 같은 종류는 한곳에 모인다
+  // 항목 기호는 승인·결정 탭과 같은 뜻의 색 기호, 아랫줄은 다른 탭처럼 4칸 들여쓰기
+  const first = (s: string) => lines.find(l => l.map(x => x.text).join('').includes(s))!
+  expect(first('main 반영')[0]).toEqual({ text: '▶ ', tone: 'warn' })
+  expect(first('dataport jar')[0]).toEqual({ text: '? ', tone: 'warn' })
+  expect(first('e2e 임시 폴더')[0]).toEqual({ text: '· ', tone: 'dim' })
+  expect(text).toContain('    출처 reports/a.md §8')
 })
 
 test('Pane: 8번 탭에서 남은 일을 보고, 현황·작업 탭은 그 탭을 가리킨다', async ($, on) => {

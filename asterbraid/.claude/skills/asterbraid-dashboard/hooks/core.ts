@@ -921,23 +921,28 @@ export const backlogPointer = (snap: Snapshot): Line =>
  */
 export const backlogLines = (snap: Snapshot, width: number): Line[] => {
   const w = Math.max(16, width - 4)
-  const out: Line[] = []
+  const out: Line[] = [[{ text: '읽기 전용: 바꾸려면 manager에게 말한다. 원본 docs/asterbraid/INDEX.md', tone: 'dim' }]]
   if (!snap.backlog.length) {
-    out.push([{ text: '남은 일이 없다. manager가 끝·중간 인계 때 docs/asterbraid/INDEX.md의 `## 남은 일` 표를 채운다', tone: 'dim' }])
+    out.push([{ text: '남은 일이 없다. manager가 끝·중간 인계 때 `## 남은 일` 표를 채운다', tone: 'dim' }])
     return out.map(l => fitLine(l, width))
   }
-  const kinds = [...new Set(snap.backlog.map(b => b.kind || '기타'))]
+  const kinds = [...new Set(snap.backlog.map(b => b.kind || '기타'))].sort((a, b) => backlogRank(a) - backlogRank(b))
   for (const k of kinds) {
     const items = snap.backlog.filter(b => (b.kind || '기타') === k)
-    out.push(section(`${k} ${items.length}`, width))
+    const m = BACKLOG_MARK[backlogRank(k)]!
+    out.push(section(`${k} ${items.length}건`, width))
     for (const b of items) {
-      wrapText(b.item, w, 3).forEach((t, i) => out.push([{ text: `${i ? '  ' : '• '}${t}` }]))
-      if (b.source) wrapText(`출처 ${b.source}`, w, 2).forEach(t => out.push([{ text: `  ${t}`, tone: 'dim' }]))
+      wrapText(b.item, w - 2, 3).forEach((t, i) => out.push(i ? [{ text: `  ${t}` }] : [{ text: m.mark, tone: m.tone }, { text: t }]))
+      if (b.source) wrapText(`출처 ${b.source}`, w, 2).forEach(t => out.push([{ text: `    ${t}`, tone: 'dim' }]))
     }
   }
-  out.push([{ text: '읽기 전용: 바꾸려면 manager에게 말한다. 원본 docs/asterbraid/INDEX.md', tone: 'dim' }])
   return out.map(l => fitLine(l, width))
 }
+
+/** 종류는 manager가 쓰는 자유 글이라 낱말로 나눈다: 사용자가 할 일 → 결정·승인 → 나머지(사용자 손이 필요한 것부터). */
+const backlogRank = (kind: string) => (/사용자/.test(kind) && !/결정|승인/.test(kind) ? 0 : /결정|승인|정할/.test(kind) ? 1 : 2)
+/** 승인·결정 탭과 같은 뜻의 기호: ▶ 사용자 차례, ? 답할 결정, · 나머지. */
+const BACKLOG_MARK: { mark: string; tone: Tone }[] = [{ mark: '▶ ', tone: 'warn' }, { mark: '? ', tone: 'warn' }, { mark: '· ', tone: 'dim' }]
 
 /** 대기열 행. id가 있는 행은 작업의 첫 줄이라 눌러서 펼칠 수 있다. */
 export type Row = { line: Line; id?: string }
