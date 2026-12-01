@@ -912,6 +912,32 @@ class TestInstaller(unittest.TestCase):
         self.ok("update", str(self.target), "--apply")
         self.assertEqual({p: p.read_bytes() for p in self.target.rglob("*") if p.is_file()}, before)
 
+    def test_update_keeps_project_hook_timeout_and_folds_duplicates(self):
+        """Silo b38fea5·1433d0e: 프로젝트가 verify Hook timeout을 960으로 바꾸자 업데이트마다 300짜리를 또 더해
+        응답이 끝날 때마다 검증이 세 번 돌았다. 같은 명령의 Hook은 옵션이 달라도 하나로 본다."""
+        self.ok("install", str(self.target), "--apply")
+        s = self.settings()
+        verify = lambda g: "verify.py" in json.dumps(g)
+        for event in ("Stop", "SubagentStop"):
+            g = next(x for x in s["hooks"][event] if verify(x))
+            g["hooks"][0]["timeout"] = 960
+            s["hooks"][event].append(json.loads(json.dumps(g)))  # 예전 업데이트가 남긴 중복
+        (self.target / ".claude/settings.json").write_text(json.dumps(s), encoding="utf-8")
+        r = self.run_tool("check", str(self.target))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("중복", r.stdout)
+        out = self.ok("update", str(self.target), "--apply")
+        self.assertIn("중복", out)
+        s = self.settings()
+        for event in ("Stop", "SubagentStop"):
+            groups = [x for x in s["hooks"][event] if verify(x)]
+            self.assertEqual(len(groups), 1, event)
+            self.assertEqual(groups[0]["hooks"][0]["timeout"], 960)  # 프로젝트 값을 지킨다
+        self.ok("check", str(self.target))
+        before = (self.target / ".claude/settings.json").read_bytes()
+        self.ok("update", str(self.target), "--apply")
+        self.assertEqual((self.target / ".claude/settings.json").read_bytes(), before)  # 다시 돌려도 늘지 않는다
+
     def test_update_replaces_only_untouched_harness_files(self):
         import shutil
         tpl = self.tmp / "tpl"

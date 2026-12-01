@@ -85,11 +85,40 @@ def merge_settings(cur: dict, tpl: dict) -> list:
             changes.append(f"permissions.{kind} +{len(added)}")
     for event, groups in tpl.get("hooks", {}).items():
         have = cur.setdefault("hooks", {}).setdefault(event, [])
+        folded = fold_hooks(have)
+        if folded:
+            changes.append(f"hooks.{event}: 같은 명령의 중복 {folded}개 정리(첫 항목 유지)")
         for g in groups:
-            if g not in have:
+            same = next((x for x in have if hook_key(x) == hook_key(g)), None)
+            if same is None:
                 have.append(g)
                 changes.append(f"hooks.{event}")
+            elif same != g:  # timeout 등 옵션은 프로젝트 값을 지킨다(Silo: 바꾼 timeout 때문에 업데이트마다 또 더했다)
+                changes.append(f"hooks.{event}: 기존 옵션 유지({hook_label(g)})")
     return changes
+
+
+def hook_key(g: dict):
+    """Hook 묶음이 같은지: matcher와 실행 명령만 본다(timeout 같은 옵션은 프로젝트가 바꿀 수 있다)."""
+    return (g.get("matcher"), tuple((h.get("type"), h.get("command"), tuple(h.get("args") or ())) for h in g.get("hooks", [])))
+
+
+def hook_label(g: dict) -> str:
+    """보고용 짧은 이름: 각 Hook의 마지막 인수(보통 스크립트 경로), 없으면 명령."""
+    return " ".join(str((h.get("args") or [h.get("command")])[-1]) for h in g.get("hooks", []))
+
+
+def fold_hooks(groups: list) -> int:
+    """같은 명령의 Hook 묶음이 여럿이면 첫 것만 남긴다(같은 검사가 여러 번 돈다). 지운 개수."""
+    seen, keep = set(), []
+    for g in groups:
+        k = hook_key(g)
+        if k not in seen:
+            seen.add(k)
+            keep.append(g)
+    removed = len(groups) - len(keep)
+    groups[:] = keep
+    return removed
 
 
 def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
@@ -271,6 +300,10 @@ def check(target: Path) -> int:
     except (OSError, ValueError):
         s = {}
     text = json.dumps(s.get("hooks", {}))
+    for event, groups in s.get("hooks", {}).items():
+        dup = len(groups) - len({hook_key(g) for g in groups})
+        if dup:
+            bad.append(f"settings.json hooks.{event}에 같은 명령의 Hook이 중복 {dup}개 있다(같은 검사가 여러 번 돈다): update로 정리")
     for need, label in (("sched.py", "SessionStart Hook(sched status)"), ("verify.py", "Stop·SubagentStop Hook(verify)")):
         if need not in text:
             bad.append(f"settings.json에 {label}이 없다")
