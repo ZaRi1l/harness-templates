@@ -1249,6 +1249,7 @@ class TestAgentRules(unittest.TestCase):
     def test_manager_keeps_core_rules_within_budget(self):
         m = self.text("agents/manager.md")
         for phrase in ("할 일이 없으면 차례를 끝낸다",  # E5-1
+                       "백그라운드로 띄우고 차례를 끝내지 않는다",  # Silo: 마지막 e2e를 띄우고 끝내 9시간 멈췄다
                        "판정을 정해 주지 않는다",  # 5-14
                        "`git add .`·`-A` 금지",  # 5-15
                        "팀원에게 시키지 않는다",  # 5-4·E5-5
