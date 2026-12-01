@@ -1250,6 +1250,7 @@ class TestAgentRules(unittest.TestCase):
         m = self.text("agents/manager.md")
         for phrase in ("할 일이 없으면 차례를 끝낸다",  # E5-1
                        "백그라운드로 띄우고 차례를 끝내지 않는다",  # Silo: 마지막 e2e를 띄우고 끝내 9시간 멈췄다
+                       "새 회차는 그 표부터 읽는다",  # Silo: 남은 일이 보고서·노트·외부 문서에 흩어졌다
                        "판정을 정해 주지 않는다",  # 5-14
                        "`git add .`·`-A` 금지",  # 5-15
                        "팀원에게 시키지 않는다",  # 5-4·E5-5
@@ -1278,6 +1279,8 @@ class TestAgentRules(unittest.TestCase):
         for section in ("## 막힘", "## 끝·중간 인계"):
             self.assertIn(section, p)
         self.assertIn("sched cleanup --dry-run", p)
+        self.assertIn("`## 남은 일` 표", p)  # Silo: 남은 일이 흩어져 한 곳에서 볼 수 없었다
+        self.assertIn("`대체됨`", p)
         self.assertIn("사용자 결정을 열지 않는다", p)
         # e2e9: 끝 보고가 없는 main·원격에 대한 명령을 안내했고, 표본 검사를 "원천 차단"으로 적었다
         self.assertIn(".claude/hooks/finalize.py --target", p)
