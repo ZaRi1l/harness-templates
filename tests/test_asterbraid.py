@@ -182,6 +182,43 @@ class TestDecisions(ModsCase):
         self.assertIn("--why", self.refused(*base, "--pros", "A: 빠르다", "--cons", "B: 느리다", "--recommend", "A"))
         self.ok(*base, "--pros", "A: 빠르다", "--cons", "B: 느리다", "--recommend", "A", "--why", "속도")
 
+    def test_user_comment_keeps_decision_open_until_manager_reopens_it(self):
+        """Silo D-77: 관제 화면에서는 준 안 중에서만 골라야 했다. 사용자 의견(다른 안)은 결정을 닫지 않고 남기고,
+        manager가 그 안을 선택지로 넣어 다시 연다(--replaces). 마지막 선택은 사용자가 한다."""
+        self.add("UI", paths="ui/")
+        self.decide()
+        self.assertIn("의견", self.refused("decide", "comment", "D-1", "--note", "  "))
+        self.assertIn("사용자", self.refused("decide", "comment", "D-1", "--note", "x", "--by", "manager"))
+        self.ok("decide", "comment", "D-1", "--note", "카드인데 접을 수 있게", "--by", "tui")
+        d = next(x for x in self.snapshot()["decisions"] if x["id"] == "D-1")
+        self.assertEqual(d["state"], "OPEN")
+        self.assertEqual([(c["by"], c["note"]) for c in d["comments"]], [("tui", "카드인데 접을 수 있게")])
+        self.assertIn("D-1", self.refused("start", "UI", "--pool", "implement", "--agent", "i"))  # 묶인 작업은 계속 기다린다
+        att = self.ok("next", "--pool", "implement")["attention"]
+        self.assertTrue(any(a["id"] == "D-1" and "의견" in a["why"] for a in att))
+        self.assertIn("의견", self.ok("status"))
+        # 위임 중이어도 의견이 달린 결정은 추천안으로 정하지 않는다
+        self.ok("decision-policy", "all")
+        self.assertIn("의견", self.refused("decide", "adopt", "D-1"))
+        self.ok("decision-policy", "direct")
+        # manager가 의견을 C로 넣고 자기 검토(장단점·추천 이유)를 붙여 다시 연다
+        self.ok("decide", "add", "--id", "D-1b", "--replaces", "D-1", "--title", "레이아웃", "--question", "어느 안?",
+                "--tasks", "UI", "--kind", "ux", "--option", "A: 카드", "--option", "B: 표", "--option", "C: 접는 카드",
+                "--pros", "A: 한눈에", "--cons", "B: 좁은 화면", "--pros", "C: 긴 목록도 짧게", "--cons", "C: 펼치기 한 번 더",
+                "--recommend", "C", "--why", "사용자 의견: 목록이 길다")
+        snap = self.snapshot()
+        old = next(x for x in snap["decisions"] if x["id"] == "D-1")
+        new = next(x for x in snap["decisions"] if x["id"] == "D-1b")
+        self.assertEqual(old["state"], "CANCELLED")
+        self.assertIn("D-1b", old["reason"])
+        self.assertEqual((new["replaces"], [c["note"] for c in new["prior_comments"]]), ("D-1", ["카드인데 접을 수 있게"]))
+        self.assertFalse(new.get("comments"))  # 다시 연 결정은 새 의견을 기다린다(위임 중 채택도 막지 않는다)
+        self.assertEqual(self.task(snap, "UI")["decisions_open"], ["D-1b"])
+        self.ok("decide", "answer", "D-1b", "--choice", "C", "--by", "tui")
+        self.ok("start", "UI", "--pool", "implement", "--agent", "i")
+        self.assertIn("OPEN", self.refused("decide", "add", "--id", "D-1c", "--replaces", "D-1", "--title", "t", "--question", "q",
+                                           "--tasks", "UI", "--option", "A: a", "--option", "B: b", "--pros", "A: p", "--cons", "B: c"))
+
     def test_open_decision_blocks_merge(self):
         self.ready_to_merge("A")
         self.decide("D-9", tasks="A")

@@ -70,7 +70,13 @@ export type Decision = {
   answered_at: string | null
   hold?: 'start' | 'merge'
   ask_user?: boolean
+  /** 사용자 의견(다른 안). 결정은 열린 채로 두고 manager가 --replaces로 다시 연다 */
+  comments?: DecisionComment[]
+  /** 이 결정이 대신한 결정과, 그 결정에 달렸던 의견 */
+  replaces?: string
+  prior_comments?: DecisionComment[]
 }
+export type DecisionComment = { at: string; by: string; note: string }
 
 export type DecisionMode = 'direct' | 'away' | 'all'
 export type Palette = 'theme' | 'night' | 'campfire' | 'forest' | 'rose' | 'charcoal' | 'paper'
@@ -173,6 +179,8 @@ export type View = {
   showDoneTasks: boolean
   /** 보내기 전 확인을 기다리는 미리보기 수정 요청(승인 대신 잘못 쓰는 일을 막는다) */
   pendingRevise: { task: string; version: number; text: string } | null
+  /** 보내기 전 확인을 기다리는 결정 의견 */
+  pendingComment?: { id: string; text: string } | null
   lastAction: string | null
 }
 

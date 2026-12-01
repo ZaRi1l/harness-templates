@@ -705,6 +705,26 @@ export const register: Register = (on, options) => {
                 </Box>
               ))}
               {d.why && <Text {...dimP} wrap="wrap">추천 이유: {d.why}</Text>}
+              {d.replaces && (d.prior_comments ?? []).map(c => wline([{ text: `  ↺ ${d.replaces} 대신 · 반영한 의견: `, tone: 'info' }, { text: c.note }]))}
+              {(d.comments ?? []).map(c => wline([{ text: '  ✎ 내 의견: ', tone: 'info', bold: true }, { text: c.note }, { text: ' · manager 확인 대기', tone: 'dim' }]))}
+              {can && Input && view.pendingComment?.id !== d.id && (
+                <Input
+                  key={`opinion-${d.id}`}
+                  label="다른 안·의견 (결정은 열린 채로, manager가 반영해 다시 연다)"
+                  placeholder="예: 상한 500개, 넘으면 경고만. Enter"
+                  onSubmit={text => (text.trim() ? setView($, x => ({ ...x, pendingComment: { id: d.id, text: text.trim() } })) : undefined)}
+                />
+              )}
+              {can && view.pendingComment?.id === d.id && (
+                <Box columnGap={1} flexWrap="wrap">
+                  {line([{ text: `${d.id}에 의견으로 남길까? "${C.fit(view.pendingComment.text, 40)}" `, tone: 'warn' }])}
+                  <Button key={`opinion-send-${d.id}`} label="의견 남기기" onPress={() => {
+                    const pc = view.pendingComment
+                    return setView($, x => ({ ...x, pendingComment: null })).then(() => (pc ? act($, { kind: 'comment', id: d.id, note: pc.text }) : undefined))
+                  }} />
+                  <Button key={`opinion-cancel-${d.id}`} label="취소" onPress={() => setView($, x => ({ ...x, pendingComment: null }))} />
+                </Box>
+              )}
               {can && (
                 <Box columnGap={1} flexWrap="wrap">
                   {d.options.map(o => (

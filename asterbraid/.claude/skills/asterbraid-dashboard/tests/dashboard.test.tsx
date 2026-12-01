@@ -1070,3 +1070,33 @@ test('Pane: 8번 탭에서 남은 일을 보고, 현황·작업 탭은 그 탭�
   expect(await ui.find({ type: 'Text', text: /main 반영/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('결정 의견: 입력 → 한 번 더 확인 → decide comment로 보낸다. 결정은 열린 채로, 의견은 카드에 보인다', async ($, on) => {
+  const calls = engine(on)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-decisions' })
+  await ui.input({ key: 'opinion-D-1', text: '-카드인데 접을 수 있게' })
+  expect(calls.argv.some(a => a.includes('comment'))).toBe(false) // 확인 전에는 보내지 않는다
+  await ui.press({ key: 'opinion-send-D-1' })
+  expect(calls.argv.find(a => a.includes('comment'))?.slice(-5)).toEqual(['decide', 'comment', 'D-1', '--note=-카드인데 접을 수 있게', '--by=tui'])
+  await ui.unmount()
+  expect('error' in C.schedArgs({ kind: 'comment', id: 'D-1', note: '  ' }, SNAP)).toBe(true)
+  expect('error' in C.schedArgs({ kind: 'comment', id: 'D-9', note: 'x' }, SNAP)).toBe(true)
+})
+
+test('결정 카드: 내 의견과, 다시 연 결정이 반영한 의견을 보인다', async ($, on) => {
+  const d = SNAP.decisions[0]!
+  const snap = { ...SNAP, decisions: [
+    { ...d, comments: [{ at: '', by: 'tui', note: '카드인데 접을 수 있게' }] },
+    { ...d, id: 'D-1b', replaces: 'D-1', prior_comments: [{ at: '', by: 'tui', note: '긴 목록이 문제' }] },
+  ] }
+  engine(on, snap)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-decisions' })
+  expect(await ui.find({ type: 'Text', text: /내 의견.*카드인데 접을 수 있게/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /manager 확인 대기/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /D-1 대신.*반영한 의견.*긴 목록이 문제/ })).toBeDefined()
+  await ui.unmount()
+})

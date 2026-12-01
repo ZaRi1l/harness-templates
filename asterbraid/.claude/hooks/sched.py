@@ -23,6 +23,7 @@
                                사용자의 승인 / 수정 요청을 기록한다(버전·해시가 사용자가 본 것과 같아야 한다)
   dashboard                    미리보기와 전체 작업 현황을 한 HTML로 만든다
   decide add|answer|cancel     사용자 의사결정 기록. 열린 결정에 묶인 작업만 시작·통합을 멈춘다
+  decide comment ID --note …   사용자 의견(다른 안)을 남긴다. 결정은 열린 채로 두고, manager가 add --replaces ID로 다시 연다
                                add [--hold merge]: 통합만 막는다 / [--ask-user]: 자리 비움 중에도 adopt 안 함
   decide adopt ID              (자리 비움 중) 위임된 종류의 결정을 추천안으로 정한다(by away)
   away [--previews] / back     사용자 자리 비움 켜기(--previews: 미리보기 최신 버전 approve --by away 허용) / 복귀
@@ -630,6 +631,9 @@ def cmd_status(a, root, cfg):
                   f"{', '.join(ADOPTABLE_KINDS)} 결정은 decide adopt로 추천안 채택")
         if open_dec:
             print(f"사용자 결정 대기: {open_dec}" if pol != "all" else f"결정 대기(전부 위임 중): {open_dec}")
+        commented = sorted(d["id"] for d in st["decisions"].values() if d["state"] == "OPEN" and d.get("comments"))
+        if commented:
+            print(f"사용자 의견 있음: {commented} — 의견을 선택지로 넣어 다시 열거나(decide add --replaces ID) 대화로 묻는다")
         for w in warn:
             print(f"경고: {w['text']}. 원인을 확인한다(에이전트 상태, 같은 오류 반복, 환경)")
         for w in out["warnings"]:
@@ -832,6 +836,9 @@ def cmd_decide(a, root, cfg):
                 raise Refused(f"선택지마다 장단점을 준다(--pros 'KEY: …' 또는 --cons 'KEY: …'). 없는 선택지: {bare}")
             if a.recommend and not a.why.strip():
                 raise Refused("추천하면 이유(--why)를 준다")
+            old = decisions.get(a.replaces) if a.replaces else None
+            if a.replaces and (old is None or old["state"] != "OPEN"):
+                raise Refused(f"--replaces는 OPEN 결정만 대신한다: {a.replaces}({old['state'] if old else '없음'})")
             decisions[a.id] = {
                 "id": a.id, "title": a.title, "question": a.question, "kind": a.kind, "tasks": tasks,
                 "options": [{"key": k, "label": v, "pros": pros.get(k, ""), "cons": cons.get(k, "")}
@@ -839,6 +846,9 @@ def cmd_decide(a, root, cfg):
                 "recommend": a.recommend or None, "why": a.why, "evidence": [x for x in (a.evidence or "").split(",") if x],
                 "state": "OPEN", "created": now(), "choice": None, "note": None, "by": None, "answered_at": None,
                 "hold": a.hold, "ask_user": a.ask_user}
+            if old is not None:  # Silo D-77: 사용자 의견을 선택지로 넣어 다시 연다. 누가 무엇을 제안했는지 남긴다
+                decisions[a.id].update(replaces=old["id"], prior_comments=old.get("comments", []))
+                old.update(state="CANCELLED", reason=f"{a.id}로 다시 열었다(사용자 의견 반영)", answered_at=now())
             done = [x for x in tasks if st["tasks"][x]["state"] in ("COMPLETED", "MERGING")]
             out = dict(decisions[a.id])
             if done:  # e2e5 5-13: 결정을 늦게 열어 이미 통합된 작업은 이 결정이 막지 못한다
@@ -849,8 +859,17 @@ def cmd_decide(a, root, cfg):
             raise Refused(f"결정이 없다: {a.id}")
         if d["state"] != "OPEN":
             raise Refused(f"{a.id}는 OPEN이 아니다({d['state']}). 이미 응답·취소된 결정은 바꾸지 않는다. 새 결정을 연다")
+        if a.action == "comment":
+            if a.by in ("away", "manager"):
+                raise Refused("의견은 사용자가 남긴다. manager는 그 의견을 선택지로 넣어 다시 연다(decide add --replaces ID)")
+            if not a.note.strip():
+                raise Refused("의견(--note)을 쓴다")
+            d.setdefault("comments", []).append({"at": now(), "by": a.by, "note": a.note.strip()})
+            return d
         if a.action == "adopt":
             policy = decision_policy(st)
+            if d.get("comments"):
+                raise Refused("사용자 의견이 달린 결정이다. 그 의견을 선택지로 넣어 다시 열거나(decide add --replaces ID) 대화로 묻는다")
             if policy == "direct":
                 raise Refused("자리 비움·전체 위임 중이 아니다. 사용자가 답할 때까지 기다린다")
             if policy == "away" and d.get("ask_user"):
@@ -1035,13 +1054,14 @@ def main() -> int:
         BY)
     cmd("dashboard", cmd_dashboard)
     cmd("snapshot", cmd_snapshot)
-    cmd("decide", cmd_decide, (("action",), {"choices": ["add", "answer", "adopt", "cancel"]}),
+    cmd("decide", cmd_decide, (("action",), {"choices": ["add", "answer", "adopt", "cancel", "comment"]}),
         (("id",), {"nargs": "?", "default": ""}), (("--id",), {"dest": "id_opt", "default": ""}),
         (("--title",), {"default": ""}), (("--question",), {"default": ""}), (("--kind",), {"default": "other"}),
         (("--tasks",), {"default": ""}), (("--option",), {"action": "append"}), (("--pros",), {"action": "append"}),
         (("--cons",), {"action": "append"}), (("--recommend",), {"default": ""}), (("--why",), {"default": ""}),
         (("--evidence",), {"default": ""}), (("--choice",), {"default": ""}), (("--note",), {"default": ""}), REASON, BY,
-        (("--hold",), {"default": "start", "choices": HOLDS}), (("--ask-user",), {"action": "store_true"}))
+        (("--hold",), {"default": "start", "choices": HOLDS}), (("--ask-user",), {"action": "store_true"}),
+        (("--replaces",), {"default": ""}))
     cmd("pause", cmd_pause, REASON)
     cmd("resume", cmd_resume)
     cmd("decision-policy", cmd_decision_policy, (("policy",), {"choices": DECISION_POLICIES}), REASON)

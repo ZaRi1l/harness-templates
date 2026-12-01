@@ -409,7 +409,10 @@ def attention(st: dict) -> list:
     out = [{"id": t["id"], "state": t["state"], "why": t["reason"]}
            for t in sorted(st["tasks"].values(), key=lambda t: t["id"]) if t["state"] == "RETRY"]
     for d in sorted(st["decisions"].values(), key=lambda x: x["created"]):
-        if d["state"] == "OPEN":
+        if d["state"] == "OPEN" and d.get("comments"):
+            out.append({"id": d["id"], "state": "DECISION", "why": f"사용자 의견 있음 {d['id']}: {d['comments'][-1]['note']} "
+                                                                   f"→ 선택지로 넣어 다시 연다(decide add --replaces {d['id']}) 또는 대화로 묻는다"})
+        elif d["state"] == "OPEN":
             out.append({"id": d["id"], "state": "DECISION", "why": f"사용자 결정 대기 {d['id']}: {d['title']} "
                                                                    f"(작업 {','.join(d['tasks']) or '없음'})"})
     return out

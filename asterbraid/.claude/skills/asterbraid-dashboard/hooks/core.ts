@@ -108,6 +108,7 @@ export const normalizeView = (v: unknown): View => {
     showDone: x.showDone === true,
     showDoneTasks: x.showDoneTasks === true,
     pendingRevise: x.pendingRevise && typeof x.pendingRevise === 'object' && typeof x.pendingRevise.text === 'string' ? x.pendingRevise : null,
+    pendingComment: x.pendingComment && typeof x.pendingComment === 'object' && typeof x.pendingComment.text === 'string' ? x.pendingComment : null,
     lastAction: typeof x.lastAction === 'string' ? x.lastAction : null,
   }
 }
@@ -274,6 +275,7 @@ export type Action =
   | { kind: 'approve'; task: string; version: number | null }
   | { kind: 'revise'; task: string; version: number | null; feedback: string }
   | { kind: 'decide'; id: string; choice: string; note: string }
+  | { kind: 'comment'; id: string; note: string }
   | { kind: 'pause'; reason: string }
   | { kind: 'resume' }
   | { kind: 'limit'; pool: string; n: number }
@@ -419,6 +421,13 @@ export const schedArgs = (a: Action, snap: Snapshot | null): { args: string[] } 
       return a.kind === 'approve'
         ? { args: ['approve', a.task, '--version', String(v.n), '--sha', v.sha256.slice(0, 16), '--by', 'tui'] }
         : { args: ['revise', a.task, '--version', String(v.n), `--feedback=${a.feedback}`, '--by', 'tui'] }
+    }
+    case 'comment': {
+      const d = snap?.decisions.find(x => x.id === a.id)
+      if (!d) return { error: `스냅샷에 결정이 없다: ${a.id}` }
+      if (d.state !== 'OPEN') return { error: `${a.id}는 이미 ${d.state}다` }
+      if (!a.note.trim()) return { error: '의견을 쓴다' }
+      return { args: ['decide', 'comment', a.id, `--note=${a.note.trim()}`, '--by=tui'] }
     }
     case 'decide': {
       const d = snap?.decisions.find(x => x.id === a.id)
