@@ -103,6 +103,20 @@ class TestSnapshot(ModsCase):
         self.snapshot()
         self.assertEqual(self.repo.git("status", "--porcelain"), "")
 
+    def test_snapshot_reads_backlog_table_from_index(self):
+        """Silo: 남은 일이 흩어져 관제 화면에서 볼 수 없었다. INDEX.md의 `## 남은 일` 표만 읽는다."""
+        self.add("A")
+        self.assertEqual(self.snapshot()["backlog"], [])  # INDEX.md가 없으면 빈 목록
+        self.repo.write("docs/asterbraid/INDEX.md",
+                        "# AsterBraid 문서 목록\n\n## 남은 일\n\n"
+                        "| 남은 일 | 종류 | 출처 |\n|---|---|---|\n"
+                        "| main 반영 | 사용자가 할 일 | reports/a.md §7 |\n"
+                        "| e2e 임시 폴더 분리 | 후속 작업 후보 | reports/a.md §8 |\n\n"
+                        "## 문서\n\n| 문서 | 종류 | 상태 |\n|---|---|---|\n| [a](reports/a.md) | 끝 보고 | 현행 |\n")
+        self.assertEqual(self.snapshot()["backlog"], [
+            {"item": "main 반영", "kind": "사용자가 할 일", "source": "reports/a.md §7"},
+            {"item": "e2e 임시 폴더 분리", "kind": "후속 작업 후보", "source": "reports/a.md §8"}])
+
 
 class TestAgentMarker(ModsCase):
     def test_start_returns_marker_and_counts_attempts(self):
@@ -1281,6 +1295,7 @@ class TestAgentRules(unittest.TestCase):
         self.assertIn("sched cleanup --dry-run", p)
         self.assertIn("`## 남은 일` 표", p)  # Silo: 남은 일이 흩어져 한 곳에서 볼 수 없었다
         self.assertIn("`대체됨`", p)
+        self.assertIn("고친 뒤 `sched snapshot`", p)  # 표를 고쳐도 스냅샷을 다시 만들어야 8 남은 일 탭에 보인다
         self.assertIn("사용자 결정을 열지 않는다", p)
         # e2e9: 끝 보고가 없는 main·원격에 대한 명령을 안내했고, 표본 검사를 "원천 차단"으로 적었다
         self.assertIn(".claude/hooks/finalize.py --target", p)

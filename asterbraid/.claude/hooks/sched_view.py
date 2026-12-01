@@ -107,6 +107,29 @@ def read_jsonl_tail(path: Path, n: int) -> list:
     return out
 
 
+def backlog(root: Path) -> list:
+    """docs/asterbraid/INDEX.md의 `## 남은 일` 표(남은 일 | 종류 | 출처). manager가 끝·중간 인계 때 고친다. 없으면 빈 목록."""
+    try:
+        text = (root / "docs" / "asterbraid" / "INDEX.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    out, inside, header = [], False, True
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("#"):
+            inside, header = re.match(r"^##\s*남은 일\b", s) is not None, True
+            continue
+        if not inside or not s.startswith("|"):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if header or all(set(c) <= set("-: ") for c in cells):  # 머리 줄과 구분 줄
+            header = False
+            continue
+        if len(cells) >= 3 and cells[0]:
+            out.append({"item": cells[0], "kind": cells[1], "source": cells[2]})
+    return out[:100]
+
+
 def snapshot(root: Path, cfg: dict, st: dict) -> dict:
     """같은 잠금 안에서 계산한 읽기 전용 스냅샷. 필드를 바꾸면 SNAPSHOT_SCHEMA를 올린다."""
     integ = st["integration_branch"]
@@ -156,6 +179,7 @@ def snapshot(root: Path, cfg: dict, st: dict) -> dict:
         "tasks": tasks,
         "decisions": sorted(st["decisions"].values(), key=lambda x: x["created"]),
         "notes": st["notes_log"][-30:],
+        "backlog": backlog(root),
         "events": sorted(events, key=lambda x: x["at"] or "")[-80:],
         "integration_log": read_jsonl_tail(d / "integration-log.jsonl", 20),
         "metrics": metrics(st, cfg),

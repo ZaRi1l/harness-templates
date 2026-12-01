@@ -48,6 +48,7 @@ const SNAP: Snapshot = {
     options: [{ key: 'A', label: 'Markdown', pros: '가볍다', cons: '' }, { key: 'B', label: 'HTML', pros: '', cons: '무겁다' }],
     recommend: 'A', why: '저장소에서 바로 읽힌다', state: 'OPEN', created: '', choice: null, note: null, by: null, answered_at: null,
   }],
+  backlog: [],
   notes: [{ at: '', kind: 'strategy', text: 'API 먼저 통합한다', task: 'API' }],
   events: [{ task: 'API', at: '2026-11-24T10:01:00+09:00', from: 'READY', to: 'IMPLEMENTING', reason: '' }],
   integration_log: [{ time: '', status: 'MERGED', task: 'OLD', message: "'integration' a -> b" }],
@@ -1027,4 +1028,36 @@ test('머리말은 사용자 차례를 자리 비움 안내보다 먼저 보여 
   expect(away.indexOf('▶ 사용자 차례')).toBeLessThan(away.indexOf('☾ 자리 비움 중'))
   const back = text({ ...SNAP, away: null, away_log: [{ at: '', kind: 'decision', key: 'D-1', text: 'A', reviewed: null }] })
   expect(back.indexOf('▶ 사용자 차례')).toBeLessThan(back.indexOf('☾ 자리 비운 동안'))
+})
+
+test('남은 일: 스냅샷에 없으면 빈 목록, 종류별로 묶고 출처를 보인다', async () => {
+  const { backlog: _drop, ...noBacklog } = SNAP as Snapshot & { backlog?: unknown }
+  const parsed = C.parseSnapshot(JSON.stringify(noBacklog))
+  expect('snap' in parsed && parsed.snap.backlog).toEqual([]) // 옛 sched.py가 만든 스냅샷도 읽는다
+  expect(C.backlogLines({ ...SNAP, backlog: [] }, 80).map(l => l.map(s => s.text).join('')).join('\n')).toContain('남은 일이 없다')
+  const snap = { ...SNAP, backlog: [
+    { item: 'main 반영', kind: '사용자가 할 일', source: 'reports/a.md §7' },
+    { item: 'e2e 임시 폴더 분리', kind: '후속 작업 후보', source: 'reports/a.md §8' },
+    { item: '환경 변수 옮기기', kind: '사용자가 할 일', source: 'reports/a.md §7' },
+  ] }
+  const text = C.backlogLines(snap, 80).map(l => l.map(s => s.text).join(''))
+  const user = text.findIndex(l => l.includes('사용자가 할 일 2'))
+  const next = text.findIndex(l => l.includes('후속 작업 후보 1'))
+  expect(user).toBeGreaterThanOrEqual(0)
+  expect(next).toBeGreaterThan(user)
+  expect(text.slice(user, next).join('\n')).toContain('환경 변수 옮기기') // 같은 종류는 한곳에 모인다
+  expect(text.join('\n')).toContain('출처 reports/a.md §8')
+})
+
+test('Pane: 8번 탭에서 남은 일을 보고, 현황·작업 탭은 그 탭을 가리킨다', async ($, on) => {
+  const snap = { ...SNAP, backlog: [{ item: 'main 반영', kind: '사용자가 할 일', source: 'reports/a.md §7' }] }
+  engine(on, snap)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /남은 일 1건.*8 남은 일 탭|8 남은 일 탭/ })).toBeDefined()
+  await ui.press({ key: 'tab-tasks' })
+  expect(await ui.find({ type: 'Text', text: /8 남은 일 탭/ })).toBeDefined()
+  await ui.press({ key: 'tab-backlog' })
+  expect(await ui.find({ type: 'Text', text: /main 반영/ })).toBeDefined()
+  await ui.unmount()
 })

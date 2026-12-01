@@ -9,7 +9,7 @@ const SNAP: Snapshot = {
   schema: 'autonomous-dashboard', schema_version: 1, generated_at: '', generated_ms: 0,
   project: { root: '/repo', name: 'repo', state_dir: '/repo/.git/claude-auto' },
   integration: { branch: 'integration', head: null }, paused: null,
-  total: 0, completed: 0, counts: {}, slots: {}, tasks: [], decisions: [], notes: [], events: [],
+  total: 0, completed: 0, counts: {}, slots: {}, tasks: [], decisions: [], notes: [], backlog: [], events: [],
   integration_log: [], metrics: {}, anomalies: [], dashboard_html: '',
 }
 const setup = (on: On, snap = SNAP, failMode = false) => {

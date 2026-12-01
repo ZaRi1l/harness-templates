@@ -96,6 +96,8 @@ export type Snapshot = {
   tasks: SnapTask[]
   decisions: Decision[]
   notes: { at: string; kind: string; text: string; task: string | null }[]
+  /** docs/asterbraid/INDEX.md의 `## 남은 일` 표. 옛 sched.py 스냅샷에는 없어서 parseSnapshot이 []로 채운다 */
+  backlog: BacklogItem[]
   events: { task: string; at: string; from: string; to: string; reason: string; kind?: string; agent?: string; pool?: string; attempt?: number }[]
   integration_log: { time: string; status: string; task: string; message: string }[]
   metrics: Record<string, unknown>
@@ -148,7 +150,8 @@ export type Run = {
 
 export type Activity = { atMs: number; level: 'info' | 'warn' | 'error'; source: 'mod' | 'agent' | 'tool'; task: string | null; text: string }
 
-export type Tab = 'overview' | 'tasks' | 'agents' | 'decisions' | 'git' | 'activity' | 'commands'
+export type Tab = 'overview' | 'tasks' | 'agents' | 'decisions' | 'git' | 'activity' | 'commands' | 'backlog'
+export interface BacklogItem { item: string; kind: string; source: string }
 export type TaskMode = 'list' | 'timeline'
 export type Layout = 'auto' | 'mini' | 'compact' | 'wide'
 export type QueueFilter = 'all' | 'active' | 'waiting' | 'blocked' | 'done'

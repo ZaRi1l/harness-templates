@@ -370,7 +370,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'asterbraid',
-      description: 'AsterBraid 관제 Pane과 미리보기: open|close|status|agents|queue|timeline|git|decisions|metrics|errors|preview|refresh|help',
+      description: 'AsterBraid 관제 Pane과 미리보기: open|close|status|agents|queue|timeline|git|decisions|metrics|errors|backlog|preview|refresh|help',
       argumentHint: '[open|close|<탭>|preview [ID [vN]]|refresh|away|back|rate N|help]',
       immediate: true,
     })
@@ -579,9 +579,10 @@ export const register: Register = (on, options) => {
         {C.TABS.map((t, i) => {
           const active = view.tab === t
           const badge = t === 'decisions' && userWait ? ` ${userWait}` : ''
+          const count = t === 'backlog' && snap.backlog.length ? ` ${snap.backlog.length}` : '' // 알림이 아니라 개수라 흐린 색 그대로
           return (
             <Button key={`tab-${t}`} plain hotkey={String(i + 1)} onPress={() => setView($, v => ({ ...v, tab: t as Tab }))}>
-              <Text bold={active} inverse={active} {...toneP(active ? 'accent' : badge ? 'warn' : 'dim')}>{` ${C.TAB_LABEL[t]}${badge} `}</Text>
+              <Text bold={active} inverse={active} {...toneP(active ? 'accent' : badge ? 'warn' : 'dim')}>{` ${C.TAB_LABEL[t]}${badge}${count} `}</Text>
             </Button>
           )
         })}
@@ -849,6 +850,7 @@ export const register: Register = (on, options) => {
                 <Box key={`ql-${i}`}>{line(r.line)}</Box>
               ),
             )}
+        {snap.backlog.length > 0 && line(C.fitLine(C.backlogPointer(snap), W))}
       </Box>
     )
 
@@ -883,6 +885,8 @@ export const register: Register = (on, options) => {
           return errors()
         case 'commands':
           return commands()
+        case 'backlog':
+          return lines(C.backlogLines(snap, width))
       }
     }
 

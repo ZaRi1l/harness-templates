@@ -4,9 +4,9 @@ import type { Activity, Anomaly, AwayEntry, Decision, Layout, Palette, QueueFilt
 export type { Palette }
 
 export const SCHEMA_VERSION = 1
-export const TABS: readonly Tab[] = ['overview', 'tasks', 'agents', 'decisions', 'git', 'activity', 'commands']
+export const TABS: readonly Tab[] = ['overview', 'tasks', 'agents', 'decisions', 'git', 'activity', 'commands', 'backlog']
 export const TAB_LABEL: Record<Tab, string> = {
-  overview: '현황', tasks: '작업', agents: '에이전트', decisions: '승인·결정', git: '통합·지표', activity: '활동', commands: '명령',
+  overview: '현황', tasks: '작업', agents: '에이전트', decisions: '승인·결정', git: '통합·지표', activity: '활동', commands: '명령', backlog: '남은 일',
 }
 export const FILTERS: readonly QueueFilter[] = ['all', 'active', 'waiting', 'blocked', 'done']
 export const FILTER_LABEL: Record<QueueFilter, string> = { all: '전체', active: '진행', waiting: '대기', blocked: '보류', done: '완료' }
@@ -126,7 +126,7 @@ export const parseSnapshot = (text: string): { snap: Snapshot } | { error: strin
     return { error: `스냅샷 스키마 v${String(s.schema_version)}를 이 Mod(v${SCHEMA_VERSION})가 모른다. sched.py와 Mod를 같은 버전으로 맞춘다` }
   }
   if (!Array.isArray(s.tasks) || !s.project || !s.slots) return { error: '스냅샷 필수 필드가 없다' }
-  return { snap: { ...s, decisions: listOf(s.decisions), notes: listOf(s.notes), events: listOf(s.events), integration_log: listOf(s.integration_log), anomalies: listOf(s.anomalies) } as Snapshot }
+  return { snap: { ...s, decisions: listOf(s.decisions), notes: listOf(s.notes), backlog: listOf(s.backlog), events: listOf(s.events), integration_log: listOf(s.integration_log), anomalies: listOf(s.anomalies) } as Snapshot }
 }
 
 // ---------------------------------------------------------------- 에이전트 ↔ 작업 연결
@@ -292,6 +292,7 @@ const TAB_WORDS: Record<string, [Tab, TaskMode | null]> = {
   status: ['overview', null], overview: ['overview', null], tasks: ['tasks', null], queue: ['tasks', 'list'],
   timeline: ['tasks', 'timeline'], agents: ['agents', null], decisions: ['decisions', null], git: ['git', null],
   metrics: ['git', null], errors: ['activity', null], activity: ['activity', null], commands: ['commands', null],
+  backlog: ['backlog', null], todo: ['backlog', null],
 }
 const version = (w: string | undefined) => {
   if (w === undefined) return null
@@ -907,7 +908,35 @@ export const overviewLines = (snap: Snapshot, runs: Run[], now: number, width: n
       ])
     }
   }
+  if (snap.backlog.length) lines.push(backlogPointer(snap))
   return lines.map(l => fitLine(l, width))
+}
+
+/** 현황·작업 탭 끝에 붙이는 안내: 아직 작업으로 등록하지 않은 남은 일. */
+export const backlogPointer = (snap: Snapshot): Line =>
+  [{ text: `☰ 남은 일 ${snap.backlog.length}건`, tone: 'info', bold: true }, { text: '  → 8 남은 일 탭', tone: 'dim' }]
+
+/**
+ * 8 남은 일 탭: INDEX.md의 `## 남은 일` 표를 종류별로 묶어 보인다. 읽기만 한다(표는 manager가 끝·중간 인계 때 고친다).
+ */
+export const backlogLines = (snap: Snapshot, width: number): Line[] => {
+  const w = Math.max(16, width - 4)
+  const out: Line[] = []
+  if (!snap.backlog.length) {
+    out.push([{ text: '남은 일이 없다. manager가 끝·중간 인계 때 docs/asterbraid/INDEX.md의 `## 남은 일` 표를 채운다', tone: 'dim' }])
+    return out.map(l => fitLine(l, width))
+  }
+  const kinds = [...new Set(snap.backlog.map(b => b.kind || '기타'))]
+  for (const k of kinds) {
+    const items = snap.backlog.filter(b => (b.kind || '기타') === k)
+    out.push(section(`${k} ${items.length}`, width))
+    for (const b of items) {
+      wrapText(b.item, w, 3).forEach((t, i) => out.push([{ text: `${i ? '  ' : '• '}${t}` }]))
+      if (b.source) wrapText(`출처 ${b.source}`, w, 2).forEach(t => out.push([{ text: `  ${t}`, tone: 'dim' }]))
+    }
+  }
+  out.push([{ text: '읽기 전용: 바꾸려면 manager에게 말한다. 원본 docs/asterbraid/INDEX.md', tone: 'dim' }])
+  return out.map(l => fitLine(l, width))
 }
 
 /** 대기열 행. id가 있는 행은 작업의 첫 줄이라 눌러서 펼칠 수 있다. */
