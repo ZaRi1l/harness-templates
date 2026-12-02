@@ -251,6 +251,8 @@ manager가 중요한 선택을 만나면 결정을 열고(`sched decide add`, �
 - 자리 비움·전부 위임 동안에는 `settings.json`의 ask 규칙(rebase·`reset --hard`·`branch -D`·remote 변경·`.claude/` 수정)을 개인 설정 `.claude/settings.local.json`(git이 무시)의 deny로 옮긴다.
   권한 창은 세션 전체를 멈추기 때문이다(Silo: `git remote` 창에서 10시간 45분). 거부된 일은 manager가 `남은 일` 표에 사용자가 할 일로 적는다.
   [복귀]·직접 결정으로 돌아오면 하네스가 넣은 deny만 뺀다(사용자가 넣은 규칙은 그대로). Claude Code는 바뀐 설정을 재시작 없이 읽는다.
+  ask에 적힌 규칙만 바뀐다. allow에도 ask에도 없는 명령과 사용자 전역 설정(`~/.claude/settings.json`)의 ask는 여전히 묻는다. 위임 중 창이 뜬 명령은 돌아와서 allow에 넣는다.
+  업데이트 전에 이미 위임을 켜 두었다면 명령 탭에서 위임 방식을 한 번 다시 골라야 적용된다.
 - [복귀]를 누르면 승인·결정 탭 맨 위에 자리 비운 동안 정한 것이 나온다. [이대로 둠] 또는 [다시 정하기](같은 선택지로 결정을 다시 연다. 이미 끝난 작업은 manager가 후속 작업으로 고친다).
 
 ## 미리보기 승인
