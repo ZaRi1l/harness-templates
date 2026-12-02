@@ -246,7 +246,8 @@ class TestIntegration(AutoCase):
 
     def test_changed_criteria_invalidates_evidence(self):
         self.ready_to_merge("A")
-        self.repo.config(timeout_s=200)  # 검증 설정이 바뀌면 이전 증거는 무효
+        cfg = json.loads((self.repo.path / ".claude/hooks/verify.config.json").read_text(encoding="utf-8"))
+        self.repo.config(test_command=cfg["test_command"] + ["-v"])  # 시험 명령이 바뀌면 이전 증거는 무효
         self.repo.git("commit", "-qam", "검증 설정 변경")
         self.assertEqual(self.integrate("A")[:2], (2, "REJECTED"))
         self.assertEqual(self.state("A")["state"], "VERIFYING")
