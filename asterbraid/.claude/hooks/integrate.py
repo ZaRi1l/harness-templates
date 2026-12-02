@@ -113,6 +113,34 @@ def prepare(root: Path, cfg: dict, task_id: str):
         return None, {"sha": sha, "base": base, "integ": integ, "title": t["title"]}
 
 
+def keep_log(root: Path, tmp: Path, task_id: str) -> str | None:
+    """임시 worktree를 지우기 전에 시험 로그를 남긴다(Silo: 실패한 시험 이름을 알 수 없었다)."""
+    try:
+        text = verify.git_path(tmp, verify.LOG_NAME).read_text(encoding="utf-8", errors="replace")
+        dest = S.state_dir(root) / f"integrate-{task_id}.log"
+        dest.write_text(text, encoding="utf-8")
+        return str(dest)
+    except (OSError, RuntimeError):
+        return None
+
+
+def record_main_pass(root: Path, merged: str, report: dict) -> None:
+    """통합 브랜치에 반영한 트리는 방금 전체 시험을 통과했다. 메인 체크아웃의 Stop Hook이 같은 트리를
+    다시 돌리지 않게 그 결과를 메인 체크아웃의 검증 상태로 남긴다(Silo: 응답마다 8~10분 다시 돌아 메모리가 모자랐다).
+    메인 체크아웃에 커밋 안 된 관련 변경이 있으면 그 트리는 시험한 것이 아니므로 남기지 않는다."""
+    try:
+        verify.CFG.update(verify.load_config())
+        verify.set_report_paths(root)
+        dirty = verify.uncommitted_changes(root)
+        if dirty or S.git(root, "rev-parse", "HEAD") != merged:
+            return
+        fp = verify.fingerprint(root, merged, dirty, verify.pick_python(root))
+        verify.REPORT["command"] = report.get("command")
+        verify.save_state("PASS", fp, f"integrate.py merged-tree full run, head {merged[:10]}", merged)
+    except Exception:  # noqa: BLE001  남기지 못하면 Hook이 다시 돌 뿐이다
+        pass
+
+
 def settle(root: Path, cfg: dict, task_id: str, state: str, reason: str, **fields) -> None:
     with S.store(root) as st:
         t = S.get(st, task_id)
@@ -148,9 +176,11 @@ def attempt(root: Path, cfg: dict, task_id: str):
         report = test_report(tmp)
         if test.returncode != 0 or report.get("status") != "PASS" or report.get("commit") != merged:
             reason = (report.get("reason") or test.stderr or "")[-1200:]
-            settle(root, cfg, task_id, "RETRY", f"병합 결과의 전체 테스트 실패(status={report.get('status')})",
-                   kind="integration_test")
-            return "FAIL", f"병합 결과가 전체 테스트를 통과하지 못했다. 통합 브랜치는 그대로다.\n{reason}", {}
+            kept = keep_log(root, tmp, task_id)
+            settle(root, cfg, task_id, "RETRY", f"병합 결과의 전체 테스트 실패(status={report.get('status')})"
+                   + (f", 로그 {kept}" if kept else ""), kind="integration_test")
+            return "FAIL", (f"병합 결과가 전체 테스트를 통과하지 못했다. 통합 브랜치는 그대로다."
+                            + (f" 전체 로그: {kept}" if kept else "") + f"\n{reason}"), {}
         # 반영: 통합 브랜치가 그사이 움직였거나 더러워졌으면 이 결과를 쓰지 않는다
         if S.git(root, "rev-parse", info["integ"]) != base or dirty(root):
             settle(root, cfg, task_id, "READY_TO_MERGE", "테스트 중 통합 브랜치가 바뀌었다")
@@ -160,6 +190,7 @@ def attempt(root: Path, cfg: dict, task_id: str):
             settle(root, cfg, task_id, "READY_TO_MERGE", "fast-forward 반영 실패")
             return "BLOCKED", f"통합 브랜치에 반영하지 못했다(변경 없음): {text}", {}
         fault("after_publish")
+        record_main_pass(root, merged, report)
         settle(root, cfg, task_id, "COMPLETED", "통합 완료", merged_sha=merged, integration_base=base)
         return "MERGED", f"'{info['integ']}' {base[:7]} -> {merged[:7]}, 임시 worktree에서 전체 테스트 통과", \
             {"sha": sha, "merged": merged, "base": base, "tests": report.get("command")}

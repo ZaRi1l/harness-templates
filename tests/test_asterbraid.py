@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -980,6 +981,10 @@ class TestInstaller(unittest.TestCase):
         바꾸는 하위 명령만 묻고, 업데이트는 예전 넓은 규칙을 빼되 프로젝트가 넣은 규칙은 둔다."""
         ask = json.loads((self.TEMPLATE / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["ask"]
         self.assertNotIn("Bash(git remote *)", ask)
+        allow = json.loads((self.TEMPLATE / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["allow"]
+        for cmd in ("git remote", "git remote -v"):
+            self.assertIn(f"Bash({cmd})", allow)
+            self.assertIn(f"PowerShell({cmd})", allow)
         for sub in ("add", "set-url", "remove", "rm", "rename"):
             self.assertIn(f"Bash(git remote {sub} *)", ask)
             self.assertIn(f"PowerShell(git remote {sub} *)", ask)
@@ -1357,7 +1362,8 @@ class TestAgentRules(unittest.TestCase):
                        "산출물: `output` 경로", "옮겨 쓰고 닫는다(우회 아님)",  # e2e6 E6-1·E6-2
                        "COMPLETED·CANCELLED·BLOCKED", "TaskStop이 거부되면",  # e2e6 E6-4
                        "`approve ID --by manager`", "묻지 않는다",  # e2e8: 전체 위임이면 결정·미리보기를 직접 처리
-                       "권한 창이 뜰 명령"):  # Silo: 위임 중 `git remote` 권한 창에서 밤새 멈췄다
+                       "거부되는 명령",  # Silo: 위임 중 `git remote` 권한 창에서 밤새 멈췄다
+                       "`block ID`로 슬롯을 비운다"):  # Silo: 다른 작업을 기다리며 끝난 implementer가 슬롯을 쥐었다
             self.assertIn(phrase, m)
         self.assertIn("TaskStop", m.split("---", 2)[1])  # tools에 있어야 쓸 수 있다
         self.assertLessEqual(len(m.splitlines()), 109)
@@ -1380,6 +1386,8 @@ class TestAgentRules(unittest.TestCase):
         self.assertIn("`## 남은 일` 표", p)  # Silo: 남은 일이 흩어져 한 곳에서 볼 수 없었다
         self.assertIn("`대체됨`", p)
         self.assertIn("고친 뒤 `sched snapshot`", p)  # 표를 고쳐도 스냅샷을 다시 만들어야 8 남은 일 탭에 보인다
+        self.assertIn("명령 결과에서 센다", p)  # Silo: 통합 15건을 "18개"로 적었다
+        self.assertIn("`done ID --close`", p)  # Silo: 끝난 설계를 cancel로 닫았다
         self.assertIn("사용자 결정을 열지 않는다", p)
         # e2e9: 끝 보고가 없는 main·원격에 대한 명령을 안내했고, 표본 검사를 "원천 차단"으로 적었다
         self.assertIn(".claude/hooks/finalize.py --target", p)
@@ -1415,6 +1423,131 @@ class TestAgentRules(unittest.TestCase):
         # 6-e: 사용자가 정한 관례는 표시하고 새 코드에서 코드보다 우선
         self.assertIn("[사용자 지정]", self.text("agents/researcher.md"))
         self.assertIn("[사용자 지정]", self.text("asterbraid.md"))
+
+
+class TestSiloOvernight(ModsCase):
+    """Silo 2026-12-01 밤(자리 비움·전체 위임)에 나온 문제."""
+
+    def note(self, rel="docs/asterbraid/design/D.md"):
+        path = self.repo.path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# 설계\n", encoding="utf-8")
+        return rel
+
+    def settings_local(self):
+        p = self.repo.path / ".claude/settings.local.json"
+        return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+
+    def test_finished_design_closes_instead_of_cancel(self):
+        """설계를 `done`으로 넘긴 뒤 구현을 다른 작업으로 등록하면 cancel로 닫아 '취소'로 집계됐다(DP4-DES 등 5개)."""
+        self.add("DES", profile="research", paths="docs/asterbraid/design/D.md")
+        self.ok("start", "DES", "--pool", "research", "--agent", "r")
+        self.ok("done", "DES", "--notes", self.note())
+        self.assertEqual(self.state("DES")["state"], "READY")
+        self.assertIn("done DES --close", self.refused("cancel", "DES", "--reason", "산출물 완료"))
+        self.assertEqual(self.ok("done", "DES", "--close")["state"], "COMPLETED")
+
+    def test_paths_can_grow_while_implementing(self):
+        """시험 한 줄 때문에 DP6·DP9를 취소·재등록했다. 겹치지 않으면 넓히기만 허용한다."""
+        self.add("A", paths="src/a.py")
+        self.add("B", paths="tests/test_b.py")
+        self.ok("start", "A", "--pool", "implement", "--agent", "i1")
+        self.ok("start", "B", "--pool", "implement", "--agent", "i2")
+        self.assertIn("넓히기만", self.refused("paths", "A", "--set", "src/other.py", "--reason", "x"))
+        self.assertIn("겹친다", self.refused("paths", "A", "--set", "src/a.py,tests/test_b.py", "--reason", "x"))
+        out = self.ok("paths", "A", "--set", "src/a.py,tests/test_a.py", "--reason", "기존 시험 한 줄")
+        self.assertEqual(self.state("A")["paths"], ["src/a.py", "tests/test_a.py"])
+        self.assertEqual(out["state"], "IMPLEMENTING")
+
+    def test_resubmitting_the_same_commit_keeps_its_evidence(self):
+        """통합 시간 초과로 재작업이 됐다가 같은 커밋을 다시 내면 검증을 처음부터 다시 했다."""
+        wt = self.ready_to_merge("A")
+        self.assertEqual(self.state("A")["state"], "READY_TO_MERGE")
+        self.ok("fail", "A", "--reason", "통합 시험 시간 초과")
+        self.ok("start", "A", "--pool", "implement", "--agent", "impl")
+        self.assertEqual(self.ok("submit", "A", cwd=wt)["state"], "READY_TO_MERGE")
+
+    def test_timeout_change_keeps_evidence(self):
+        """verify 시간 한도만 늘렸는데 검증 증거가 '기준 변경'으로 무효가 되어 R1-5 3개를 다시 검증했다."""
+        self.ready_to_merge("A")
+        self.repo.config(timeout_s=1800, lock_wait_s=60)
+        self.repo.git("commit", "-qam", "chore: 시험 한도")
+        self.assertEqual(self.integrate("A")[:2], (0, "MERGED"))
+
+    def test_test_command_change_still_voids_evidence(self):
+        self.ready_to_merge("A")
+        cfg = json.loads((self.repo.path / ".claude/hooks/verify.config.json").read_text(encoding="utf-8"))
+        self.repo.config(test_command=cfg["test_command"] + ["-v"])
+        self.repo.git("commit", "-qam", "chore: 시험 명령")
+        self.assertEqual(self.integrate("A")[:2], (2, "REJECTED"))
+
+    def test_merged_tree_does_not_rerun_on_main_stop_hook(self):
+        """통합이 전체 시험을 통과시킨 트리를 메인 체크아웃 Stop Hook이 응답마다 또 돌려 메모리가 모자랐다."""
+        self.ready_to_merge("A")
+        self.assertEqual(self.integrate("A")[:2], (0, "MERGED"))
+        self.assertEqual(self.repo.verify().returncode, 0)
+        report = self.repo.report()
+        self.assertEqual((report["status"], report.get("cached")), ("SKIP", True))
+
+    def test_failed_integration_keeps_test_log(self):
+        """임시 worktree를 지우며 실패 로그도 사라져 '2건 실패'의 시험 이름을 알 수 없었다."""
+        self.ready_to_merge("A", {"src/flag.py": "ON = True\n"}, paths="src/flag.py")
+        self.ready_to_merge("B", {"tests/test_b.py": "import os, unittest\n\nclass B(unittest.TestCase):\n"
+                                  "    def test_no_flag(self):\n        self.assertFalse(os.path.exists('src/flag.py'))\n"},
+                            paths="tests/test_b.py")
+        self.assertEqual(self.integrate("A")[:2], (0, "MERGED"))
+        code, status, out = self.integrate("B")
+        self.assertEqual(status, "FAIL")
+        log = self.repo.path / ".git/claude-auto/integrate-B.log"
+        self.assertTrue(log.is_file(), out)
+        self.assertIn("test_no_flag", log.read_text(encoding="utf-8"))
+        self.assertIn("integrate-B.log", out)
+
+    def test_attention_when_backlog_table_is_older_than_merges(self):
+        """밤새 15건을 통합했는데 INDEX `남은 일` 표는 16:31 그대로였다."""
+        index = self.repo.path / "docs/asterbraid/INDEX.md"
+        index.parent.mkdir(parents=True, exist_ok=True)
+        index.write_text("# 문서 목록\n\n## 남은 일\n\n| 남은 일 | 종류 | 출처 |\n|---|---|---|\n", encoding="utf-8")
+        self.repo.git("add", "docs")
+        self.repo.git("commit", "-qm", "docs: index")
+        old = time.time() - 3600
+        os.utime(index, (old, old))
+        for i, tid in enumerate(("A", "B", "C")):
+            self.ready_to_merge(tid, {f"src/f{i}.py": "X = 1\n"}, paths=f"src/f{i}.py")
+            self.assertEqual(self.integrate(tid)[:2], (0, "MERGED"))
+        why = " ".join(a["why"] for a in self.ok("next", "--pool", "implement")["attention"])
+        self.assertIn("남은 일", why)
+        self.assertIn("3건", why)
+        self.assertIn("남은 일", self.ok("status"))
+        index.write_text(index.read_text(encoding="utf-8") + "| 새 일 | 후속 | x |\n", encoding="utf-8")
+        why = " ".join(a["why"] for a in self.ok("next", "--pool", "implement")["attention"])
+        self.assertNotIn("남은 일", why)
+
+    def test_delegation_turns_ask_rules_into_local_deny(self):
+        """위임 중 권한 창(ask)은 세션 전체를 멈춘다. 그동안은 같은 규칙을 개인 설정의 deny로 두어 거부만 하게 한다."""
+        ask = json.loads((self.repo.path / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["ask"]
+        local = self.repo.path / ".claude/settings.local.json"
+        local.write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"], "deny": [ask[0]]}}), encoding="utf-8")
+        out = self.ok("decision-policy", "all")
+        self.assertIn("deny", json.dumps(out, ensure_ascii=False))
+        deny = self.settings_local()["permissions"]["deny"]
+        self.assertEqual(sorted(deny), sorted(set(ask)))
+        self.assertEqual(deny.count(ask[0]), 1)
+        self.ok("decision-policy", "away")  # 바꿔도 한 번만
+        self.assertEqual(sorted(self.settings_local()["permissions"]["deny"]), sorted(set(ask)))
+        self.ok("decision-policy", "direct")
+        self.assertEqual(self.settings_local(), {"permissions": {"allow": ["Bash(ls)"], "deny": [ask[0]]}})
+        self.ok("away")
+        self.assertIn(ask[-1], self.settings_local()["permissions"]["deny"])
+        self.ok("back")
+        self.assertEqual(self.settings_local()["permissions"]["deny"], [ask[0]])
+
+    def test_delegation_guard_cleans_up_file_it_created(self):
+        local = self.repo.path / ".claude/settings.local.json"
+        self.ok("decision-policy", "all")
+        self.assertTrue(local.is_file())
+        self.ok("decision-policy", "direct")
+        self.assertFalse(local.exists())
 
 
 class TestCommonCode(ModsCase):

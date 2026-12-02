@@ -92,8 +92,11 @@ CLAUDE.md                                   프로젝트 규칙 (TODO 채우기,
 ```
 AI 도구의 소스·설정은 모두 `.claude/`에, 실행 중에 생기는 상태·결과물은 `.git/claude-auto/`에 둔다(저장소 밖이라 커밋되지 않는다).
 ```
-.git/claude-auto/  state.json  dashboard.json(스냅샷)  integration-log.jsonl  previews/index.html  previews/<ID>/vN.html
+.git/claude-auto/  state.json  dashboard.json(스냅샷)  integration-log.jsonl  integrate-<ID>.log(통합 시험 실패 로그)  previews/index.html  previews/<ID>/vN.html
 ```
+통합이 임시 worktree에서 전체 시험을 통과시키면 그 결과를 메인 체크아웃의 검증 상태로 남긴다. 그래서 메인 체크아웃의 Stop Hook은 같은 트리를 다시 돌리지 않는다.
+`next`·`status`는 INDEX `남은 일` 표를 고친 뒤 통합이 3건 넘게 쌓이면 경고한다. 구현 중인 작업의 담당 경로는 넓히기만 할 수 있고(`paths --reason`, 다른 작업과 겹치면 거부),
+같은 커밋을 다시 제출하면 검증 증거가 유지된다. verify 설정의 `timeout_s`·`lock_wait_s`만 바꾸면 증거가 무효가 되지 않는다.
 에이전트의 임시 스크립트·검사 파일은 체크아웃마다 `.asterbraid-tmp/<ID>/`(`sched notes-dir ID`)에 둔다. git이 무시하게(`.git/info/exclude`) 해 두어 커밋·제출·정리를 막지 않고, worktree 안이라 격리된 implementer도 쓸 수 있다.
 정식 회귀 테스트는 프로젝트의 `tests/` 등에 커밋하고, 임시 폴더에는 일회성 재현·브라우저 검사·로그만 둔다. manager가 끝 정리에서 `cleanup --dry-run` → `cleanup`을 실행하면 완료 작업의 임시 자료를 정리한다(진행·보류 작업은 보존, 빈 상위 폴더는 남을 수 있다). Git 무시는 빌드·테스트 도구의 탐색을 막는 보장이 아니므로 프로젝트 전체를 탐색하는 도구는 이 임시 폴더를 제외한다.
 Mod를 `.claude/mods/`가 아니라 `.claude/skills/`에 두는 것은 Claude Code가 프로젝트에서 자동으로 읽는 플러그인 위치가 `.claude/skills/<이름>/`뿐이어서다(`.claude/plugins/`도 읽지 않는다).
@@ -245,6 +248,9 @@ manager가 중요한 선택을 만나면 결정을 열고(`sched decide add`, �
 명령 탭의 [자리 비움] 또는 [자리 비움 + 미리보기 자동 승인]을 누르고 자리를 비운다(`sched away [--previews]`).
 - 그동안 manager는 ui·ux·direction·architecture·requirements 결정을 추천안으로 정하고(`decide adopt`, `by away`) 계속한다. `--previews`면 최신 미리보기도 승인한다.
 - 의존성·호환 깨짐·환경·데이터·한도 결정은 프로그램이 거부해 사용자를 기다린다. 그 결정에 묶이지 않은 작업은 계속된다.
+- 자리 비움·전부 위임 동안에는 `settings.json`의 ask 규칙(rebase·`reset --hard`·`branch -D`·remote 변경·`.claude/` 수정)을 개인 설정 `.claude/settings.local.json`(git이 무시)의 deny로 옮긴다.
+  권한 창은 세션 전체를 멈추기 때문이다(Silo: `git remote` 창에서 10시간 45분). 거부된 일은 manager가 `남은 일` 표에 사용자가 할 일로 적는다.
+  [복귀]·직접 결정으로 돌아오면 하네스가 넣은 deny만 뺀다(사용자가 넣은 규칙은 그대로). Claude Code는 바뀐 설정을 재시작 없이 읽는다.
 - [복귀]를 누르면 승인·결정 탭 맨 위에 자리 비운 동안 정한 것이 나온다. [이대로 둠] 또는 [다시 정하기](같은 선택지로 결정을 다시 연다. 이미 끝난 작업은 manager가 후속 작업으로 고친다).
 
 ## 미리보기 승인

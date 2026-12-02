@@ -17,7 +17,7 @@
   design-review ID --verifier V --verdict PASS|FAIL [--notes] / --skip --decision D   deep 설계 검토(FAIL → 다시 설계)
   review-mode off|deep|ask     설계 검토 설정(deep: deep 설계는 검토 PASS 뒤 구현, ask: 사용자에게 묻고 --skip 가능)
   deps ID --set A,B            구현 시작 전에 의존을 바꾼다(순환 검사, 승인·노트는 그대로)
-  paths ID --set P1,P2 --reason R   구현 시작 전에 담당 경로를 안전하게 바꾼다(진행 중 충돌 검사)
+  paths ID --set P1,P2 --reason R   담당 경로를 바꾼다(구현 시작 전. 구현 중에는 넓히기만, 진행 중 충돌 검사)
   preview ID --file F          (designer) 미리보기 버전 등록 → AWAITING_APPROVAL
   approve ID [--version N --sha S] / revise ID [--version N] --feedback "..."
                                사용자의 승인 / 수정 요청을 기록한다(버전·해시가 사용자가 본 것과 같아야 한다)
@@ -27,6 +27,7 @@
                                add [--hold merge]: 통합만 막는다 / [--ask-user]: 자리 비움 중에도 adopt 안 함
   decide adopt ID              (자리 비움 중) 위임된 종류의 결정을 추천안으로 정한다(by away)
   away [--previews] / back     사용자 자리 비움 켜기(--previews: 미리보기 최신 버전 approve --by away 허용) / 복귀
+                               위임(away·all) 중에는 settings.json의 ask 규칙을 settings.local.json deny로 둔다
   away-review KEY --keep|--redo   자리 비운 동안 정한 것 확인: 그대로 둠 / 같은 선택지로 결정을 다시 연다
   pause [--reason] / resume    새 배정만 멈춘다 / 다시 시작한다(실행 중인 에이전트는 그대로)
   priority ID N / note --kind K --text T   우선순위 변경 / manager 설명 기록
@@ -134,7 +135,7 @@ def cmd_next(a, root, cfg):
     with store(root, write=False) as st:
         picks, waiting = dispatchable(st, cfg, a.pool)
         out = {"pool": a.pool, "dispatch": [{**brief(t), "design_depth": t.get("design_depth")} for t in picks],
-               "waiting": waiting, "attention": attention(st), "map": project_map(root),
+               "waiting": waiting, "attention": attention(st) + backlog_stale(root, st), "map": project_map(root),
                "conventions": project_map(root, "CONVENTIONS")}
         if out["map"] and not out["conventions"]:  # e2e6 E6-8: 관례 문서가 생기기 전 지도만 만든 프로젝트(업데이트 뒤)
             out["attention"].append({"id": "CONVENTIONS", "state": "MISSING", "why": "지도(MAP)는 있는데 코드 관례(CONVENTIONS) 문서가 없다. "
@@ -232,8 +233,8 @@ def cmd_done(a, root, cfg):
                 raise Refused(f"{t['id']}: 결과 노트(--notes) 없이 닫지 않는다")
             if t["branch"]:
                 raise Refused(f"{t['id']}: 작업 브랜치가 있다. 구현 작업은 검증·통합으로 끝낸다")
-            ok = t["state"] in ("RESEARCHING", "DESIGNING") or (
-                t["state"] == "BLOCKED" and (t["researched"] or t["designed"]))
+            ok = t["state"] in ("RESEARCHING", "DESIGNING") or (  # Silo: 단계를 끝낸 설계를 cancel로 닫았다
+                t["state"] in ("BLOCKED", "READY", "PENDING") and (t["researched"] or t["designed"]))
             if not ok:
                 raise Refused(f"{t['id']}는 조사·설계 단계가 아니다({t['state']})")
             for n in ([a.notes] if a.notes else []) + t["notes"]:
@@ -455,6 +456,8 @@ def cmd_submit(a, root, cfg):
             t["old_branches"].append(t["branch"])
         t.update(branch=branch, worktree=str(wt), head=head)
         transition(t, "VERIFYING", "제출", head=head)
+        if len(valid_evidence(t)) >= required_verifiers(cfg, t):  # Silo: 같은 커밋을 다시 내면 검증을 처음부터 했다
+            transition(t, "READY_TO_MERGE", "같은 커밋의 검증 증거가 그대로 유효하다")
         return brief(t)
 
 
@@ -515,6 +518,9 @@ def cmd_cancel(a, root, cfg):
         if t["preview"]["approved"] is not None and not a.force:
             raise Refused(f"{t['id']}에는 승인된 미리보기(v{t['preview']['approved']})가 있다. "
                           "의존만 바꾸려면 `sched deps`를 쓴다. 정말 취소하려면 --force")
+        if (t["researched"] or t["designed"]) and t["notes"] and not t["branch"] and not a.force:
+            raise Refused(f"{t['id']}는 조사·설계를 끝냈다(노트 {t['notes']}). 산출물로 끝난 작업은 "
+                          f"`done {t['id']} --close`로 닫는다(취소로 닫으면 완료가 취소로 집계된다). 정말 버리려면 --force")
         transition(t, "CANCELLED", a.reason)
         return brief(t)
 
@@ -552,7 +558,11 @@ def cmd_paths(a, root, cfg):
     with store(root) as st:
         t = get(st, a.id)
         ok, why = can_edit_paths(t)
-        if not ok:
+        if not ok and t["state"] == "IMPLEMENTING":  # Silo: 시험 한 줄 때문에 취소·재등록했다. 넓히기만 허용한다
+            missing = [p for p in t["paths"] if p not in new_paths]
+            if missing:
+                raise Refused(f"{t['id']}는 구현 중이라 담당 경로를 넓히기만 할 수 있다(빠진 경로: {missing})")
+        elif not ok:
             raise Refused(why)
         conflict = path_conflict(st, dict(t, paths=new_paths))
         if conflict:
@@ -636,9 +646,33 @@ def cmd_status(a, root, cfg):
             print(f"사용자 의견 있음: {commented} — 의견을 선택지로 넣어 다시 열거나(decide add --replaces ID) 대화로 묻는다")
         for w in warn:
             print(f"경고: {w['text']}. 원인을 확인한다(에이전트 상태, 같은 오류 반복, 환경)")
+        for w in backlog_stale(root, st):
+            print(f"경고: {w['why']}")
         for w in out["warnings"]:
             print(f"경고: {w}")
         return None
+
+
+BACKLOG_STALE_AFTER = 3  # 통합이 이만큼 쌓이도록 남은 일 표를 고치지 않았으면 알린다
+
+
+def backlog_stale(root: Path, st: dict) -> list:
+    """Silo: 밤새 15건을 통합했는데 INDEX `남은 일` 표는 그대로였고 관제 화면 8번 탭도 낡았다."""
+    index = root / "docs" / "asterbraid" / "INDEX.md"
+    try:
+        if "## 남은 일" not in index.read_text(encoding="utf-8"):
+            return []
+        since = datetime.fromtimestamp(index.stat().st_mtime).astimezone()
+    except OSError:
+        return []
+    merged = [t["id"] for t in st["tasks"].values() if t["state"] == "COMPLETED" and any(
+        h.get("to") == "COMPLETED" and h.get("merged_sha") and datetime.fromisoformat(h["at"]) > since
+        for h in t["history"])]
+    if len(merged) < BACKLOG_STALE_AFTER:
+        return []
+    return [{"id": "INDEX", "state": "BACKLOG",
+             "why": f"남은 일 표를 고친 뒤 통합 {len(merged)}건({', '.join(sorted(merged)[:6])}): "
+                    "docs/asterbraid/INDEX.md `남은 일` 표를 지금 상태로 고치고 `sched snapshot`"}]
 
 
 def settings_warnings(root: Path) -> list:
@@ -901,6 +935,50 @@ def log_away(st: dict, kind: str, key: str, text: str, **fields) -> None:
                                          **fields}])[-NOTES_KEPT:]
 
 
+LOCAL_SETTINGS = Path(".claude") / "settings.local.json"
+
+
+def guard_asks(root: Path, st: dict, on: bool) -> str | None:
+    """위임 중에는 권한 창(ask)이 세션 전체를 멈춘다(Silo: `git remote` 창에서 10시간 45분).
+    그동안 프로젝트 ask 규칙을 개인 설정(settings.local.json, git이 무시)의 deny로 두어 거부만 하게 하고,
+    돌아오면 하네스가 넣은 것만 뺀다. Claude Code는 바뀐 설정을 재시작 없이 읽는다."""
+    path = root / LOCAL_SETTINGS
+    prev = st.get("ask_guard") or {"rules": [], "created": False}
+    try:
+        local = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        asks = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8")).get(
+            "permissions", {}).get("ask", [])
+    except (OSError, ValueError) as e:
+        return f"권한 규칙을 바꾸지 못했다({e}). 위임 중 권한 창이 뜨면 세션이 멈춘다"
+    perms = local.setdefault("permissions", {})
+    deny = perms.setdefault("deny", [])
+    if on:
+        added = [r for r in dict.fromkeys(asks) if r not in deny]
+        deny += added
+        st["ask_guard"] = {"rules": prev["rules"] + added, "created": prev["created"] or not path.is_file()}
+        msg = f"위임 중 ask 규칙 {len(prev['rules']) + len(added)}개를 {LOCAL_SETTINGS.as_posix()} deny로 바꿨다(돌아오면 되돌린다)"
+    else:
+        if not prev["rules"]:
+            return None
+        perms["deny"] = [r for r in deny if r not in prev["rules"]]
+        for key in ("deny",):
+            if not perms[key]:
+                del perms[key]
+        if not perms:
+            del local["permissions"]
+        st["ask_guard"] = None
+        msg = f"ask 규칙 {len(prev['rules'])}개를 deny에서 되돌렸다"
+    try:
+        if not on and not local and prev["created"]:
+            path.unlink()
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(local, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    except OSError as e:
+        return f"권한 규칙을 바꾸지 못했다({e})"
+    return msg
+
+
 def cmd_decision_policy(a, root, cfg):
     with store(root) as st:
         if a.policy not in DECISION_POLICIES:
@@ -914,21 +992,23 @@ def cmd_decision_policy(a, root, cfg):
         elif a.policy == "all":
             st["away"] = None
             st["decision_delegation"] = {"at": now(), "reason": a.reason or "명령으로 전체 위임"}
-        return {"decision_policy": decision_policy(st)}
+        return {"decision_policy": decision_policy(st), "permissions": guard_asks(root, st, a.policy != "direct")}
 
 
 def cmd_away(a, root, cfg):
     with store(root) as st:
         st["away"] = {"at": now(), "previews": a.previews, "reason": a.reason}
         st["decision_delegation"] = None
-        return {"away": st["away"], "adoptable": list(ADOPTABLE_KINDS), "decision_policy": "away"}
+        return {"away": st["away"], "adoptable": list(ADOPTABLE_KINDS), "decision_policy": "away",
+                "permissions": guard_asks(root, st, True)}
 
 
 def cmd_back(a, root, cfg):
     with store(root) as st:
         st["away"] = None
         st["decision_delegation"] = None
-        return {"away": None, "decision_policy": "direct", "auto": [x for x in st["away_log"] if x["reviewed"] is None]}
+        return {"away": None, "decision_policy": "direct", "auto": [x for x in st["away_log"] if x["reviewed"] is None],
+                "permissions": guard_asks(root, st, False)}
 
 
 def cmd_away_review(a, root, cfg):

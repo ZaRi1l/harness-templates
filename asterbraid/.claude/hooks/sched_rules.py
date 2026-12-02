@@ -185,21 +185,33 @@ def required_verifiers(cfg: dict, t: dict) -> int:
     return max(cfg["profiles"][t["profile"]]["verifiers"], cfg["verifiers_by_risk"][t["risk"]])
 
 
-def criteria_version(t: dict) -> str:
-    """검증 기준(verify.py, 설정, 작업의 완료 기준)이 바뀌면 이전 증거는 쓰지 않는다."""
+# 시험 내용이 아니라 실행 방식만 정하는 verify 설정(Silo: 시간 한도만 늘렸는데 증거가 모두 무효가 됐다)
+RUN_ONLY_KEYS = ("timeout_s", "lock_wait_s")
+
+
+def criteria_version(t: dict, legacy: bool = False) -> str:
+    """검증 기준(verify.py, 설정, 작업의 완료 기준)이 바뀌면 이전 증거는 쓰지 않는다.
+    legacy: 설정 파일 전체를 해시하던 예전 값(업데이트 전에 받은 증거를 그대로 인정한다)."""
     h = hashlib.sha256()
     hooks = main_root() / ".claude" / "hooks"  # 어느 worktree에서 불러도 메인 체크아웃의 기준을 쓴다
-    for f in (hooks / "verify.py", hooks / "verify.config.json"):
-        h.update(f.read_bytes())
+    h.update((hooks / "verify.py").read_bytes())
+    raw = (hooks / "verify.config.json").read_bytes()
+    if not legacy:
+        try:
+            cfg = {k: v for k, v in json.loads(raw.decode("utf-8")).items() if k not in RUN_ONLY_KEYS}
+            raw = json.dumps(cfg, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        except ValueError:
+            pass
+    h.update(raw)
     h.update(t["criteria"].encode("utf-8"))
     h.update(((approved_preview(t) or {}).get("sha256") or "").encode())  # 승인된 미리보기가 바뀌어도 무효
     return h.hexdigest()[:16]
 
 
 def valid_evidence(t: dict) -> list:
-    version, seen, out = criteria_version(t), set(), []
+    versions, seen, out = {criteria_version(t), criteria_version(t, legacy=True)}, set(), []
     for e in t["evidence"]:
-        if (e["verdict"] == "PASS" and e["sha"] == t.get("head") and e["criteria"] == version
+        if (e["verdict"] == "PASS" and e["sha"] == t.get("head") and e["criteria"] in versions
                 and e["verifier"] not in seen):
             seen.add(e["verifier"])
             out.append(e)
