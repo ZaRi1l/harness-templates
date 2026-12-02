@@ -1096,12 +1096,18 @@ test('결정 카드: 내 의견과, 다시 연 결정이 반영한 의견을 보
     { ...d, comments: [{ at: '', by: 'tui', note: '카드인데 접을 수 있게' }] },
     { ...d, id: 'D-1b', replaces: 'D-1', prior_comments: [{ at: '', by: 'tui', note: '긴 목록이 문제' }] },
   ] }
-  engine(on, snap)
+  const calls = engine(on, snap)
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'tab-decisions' })
-  expect(await ui.find({ type: 'Text', text: /내 의견.*카드인데 접을 수 있게/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /manager 확인 대기/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /사용자 결정 1건/ })).toBeDefined() // Silo: 의견을 남긴 결정이 답할 결정 맨 위에 남았다
+  expect(await ui.find({ type: 'Text', text: /의견 검토 중 1건/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /✎ D-1 .*내 의견: 카드인데 접을 수 있게/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'pick-D-1-A' })).toBeUndefined() // 접혀 있다
   expect(await ui.find({ type: 'Text', text: /D-1 대신.*반영한 의견.*긴 목록이 문제/ })).toBeDefined()
+  await ui.press({ key: 'rev-toggle-D-1' }) // 마음이 바뀌면 펼쳐서 바로 고른다
+  expect(await ui.find({ type: 'Text', text: /manager 확인 대기/ })).toBeDefined()
+  await ui.press({ key: 'pick-D-1-A' })
+  expect(calls.argv.find(a => a.includes('answer'))?.slice(-6)).toEqual(['decide', 'answer', 'D-1', '--choice=A', '--by', 'tui'])
   await ui.unmount()
 })

@@ -4,7 +4,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, DecisionMode, DocView, Palette, Run, SnapMeta, Snapshot, Tab, TaskTokens, Usage, View } from '../types'
+import type { Activity, Decision, DecisionMode, DocView, Palette, Run, SnapMeta, Snapshot, Tab, TaskTokens, Usage, View } from '../types'
 import * as C from './core'
 
 const PANE = 'asterbraid'
@@ -685,6 +685,49 @@ export const register: Register = (on, options) => {
     const decisions = () => {
       const waiting = C.awaiting(snap)
       const open = C.openDecisions(snap)
+      const reviewing = C.reviewingDecisions(snap)
+      const decisionCard = (d: Decision) => (
+        <Box key={`dec-${d.id}`} flexDirection="column" marginBottom={1}>
+          {line([{ text: `? ${d.id} `, tone: 'warn', bold: true }, { text: d.title }, { text: ` · ${d.kind} · 작업 ${d.tasks.join(',') || '-'}`, tone: 'dim' },
+            ...(d.hold === 'merge' ? [{ text: ' · 통합만 대기(구현은 진행)', tone: 'info' as C.Tone }] : []),
+            ...(d.ask_user ? [{ text: ' · 직접 정함', tone: 'warn' as C.Tone }] : [])])}
+          <Text {...plainP} wrap="wrap">{d.question}</Text>
+          {d.options.map(o => (
+            <Box key={`opt-${d.id}-${o.key}`} flexDirection="column">
+              {wline([{ text: `  ${o.key}${o.key === d.recommend ? ' ★추천' : ''} `, bold: true, tone: o.key === d.recommend ? 'ok' : 'plain' }, { text: o.label }])}
+              {(o.pros || o.cons) && wline([{ text: `    + ${o.pros || '-'}  − ${o.cons || '-'}`, tone: 'dim' }])}
+            </Box>
+          ))}
+          {d.why && <Text {...dimP} wrap="wrap">추천 이유: {d.why}</Text>}
+          {d.replaces && (d.prior_comments ?? []).map(c => wline([{ text: `  ↺ ${d.replaces} 대신 · 반영한 의견: `, tone: 'info' }, { text: c.note }]))}
+          {(d.comments ?? []).map(c => wline([{ text: '  ✎ 내 의견: ', tone: 'info', bold: true }, { text: c.note }, { text: ' · manager 확인 대기', tone: 'dim' }]))}
+          {can && Input && view.pendingComment?.id !== d.id && (
+            <Input
+              key={`opinion-${d.id}`}
+              label="다른 안·의견"
+              placeholder="예: 상한 500개, 넘으면 경고만. Enter"
+              onSubmit={text => (text.trim() ? setView($, x => ({ ...x, pendingComment: { id: d.id, text: text.trim() } })) : undefined)}
+            />
+          )}
+          {can && view.pendingComment?.id === d.id && (
+            <Box columnGap={1} flexWrap="wrap">
+              {line([{ text: `${d.id}에 의견으로 남길까? "${C.fit(view.pendingComment.text, 40)}" (결정은 열린 채로, manager가 반영해 다시 연다) `, tone: 'warn' }])}
+              <Button key={`opinion-send-${d.id}`} label="의견 남기기" onPress={() => {
+                const pc = view.pendingComment
+                return setView($, x => ({ ...x, pendingComment: null })).then(() => (pc ? act($, { kind: 'comment', id: d.id, note: pc.text }) : undefined))
+              }} />
+              <Button key={`opinion-cancel-${d.id}`} label="취소" onPress={() => setView($, x => ({ ...x, pendingComment: null }))} />
+            </Box>
+          )}
+          {can && (
+            <Box columnGap={1} flexWrap="wrap">
+              {d.options.map(o => (
+                <Button key={`pick-${d.id}-${o.key}`} label={`${o.key} 선택`} onPress={() => act($, { kind: 'decide', id: d.id, choice: o.key, note: '' })} />
+              ))}
+            </Box>
+          )}
+        </Box>
+      )
       return (
         <Box flexDirection="column">
           <Button key="open-dashboard" label="미리보기 대시보드 열기(브라우저)" onPress={async () => setView($, v => ({ ...v, lastAction: 'ℹ ' }))
@@ -692,48 +735,18 @@ export const register: Register = (on, options) => {
             .then(text => setView($, v => ({ ...v, lastAction: `ℹ ${C.fit(text, 100)}` })))} />
           {line(C.section(`사용자 결정 ${open.length}건`, W))}
           {open.length === 0 && <Text {...dimP}>열린 결정이 없다</Text>}
-          {open.map(d => (
-            <Box key={`dec-${d.id}`} flexDirection="column" marginBottom={1}>
-              {line([{ text: `? ${d.id} `, tone: 'warn', bold: true }, { text: d.title }, { text: ` · ${d.kind} · 작업 ${d.tasks.join(',') || '-'}`, tone: 'dim' },
-                ...(d.hold === 'merge' ? [{ text: ' · 통합만 대기(구현은 진행)', tone: 'info' as C.Tone }] : []),
-                ...(d.ask_user ? [{ text: ' · 직접 정함', tone: 'warn' as C.Tone }] : [])])}
-              <Text {...plainP} wrap="wrap">{d.question}</Text>
-              {d.options.map(o => (
-                <Box key={`opt-${d.id}-${o.key}`} flexDirection="column">
-                  {wline([{ text: `  ${o.key}${o.key === d.recommend ? ' ★추천' : ''} `, bold: true, tone: o.key === d.recommend ? 'ok' : 'plain' }, { text: o.label }])}
-                  {(o.pros || o.cons) && wline([{ text: `    + ${o.pros || '-'}  − ${o.cons || '-'}`, tone: 'dim' }])}
-                </Box>
-              ))}
-              {d.why && <Text {...dimP} wrap="wrap">추천 이유: {d.why}</Text>}
-              {d.replaces && (d.prior_comments ?? []).map(c => wline([{ text: `  ↺ ${d.replaces} 대신 · 반영한 의견: `, tone: 'info' }, { text: c.note }]))}
-              {(d.comments ?? []).map(c => wline([{ text: '  ✎ 내 의견: ', tone: 'info', bold: true }, { text: c.note }, { text: ' · manager 확인 대기', tone: 'dim' }]))}
-              {can && Input && view.pendingComment?.id !== d.id && (
-                <Input
-                  key={`opinion-${d.id}`}
-                  label="다른 안·의견"
-                  placeholder="예: 상한 500개, 넘으면 경고만. Enter"
-                  onSubmit={text => (text.trim() ? setView($, x => ({ ...x, pendingComment: { id: d.id, text: text.trim() } })) : undefined)}
-                />
-              )}
-              {can && view.pendingComment?.id === d.id && (
-                <Box columnGap={1} flexWrap="wrap">
-                  {line([{ text: `${d.id}에 의견으로 남길까? "${C.fit(view.pendingComment.text, 40)}" (결정은 열린 채로, manager가 반영해 다시 연다) `, tone: 'warn' }])}
-                  <Button key={`opinion-send-${d.id}`} label="의견 남기기" onPress={() => {
-                    const pc = view.pendingComment
-                    return setView($, x => ({ ...x, pendingComment: null })).then(() => (pc ? act($, { kind: 'comment', id: d.id, note: pc.text }) : undefined))
-                  }} />
-                  <Button key={`opinion-cancel-${d.id}`} label="취소" onPress={() => setView($, x => ({ ...x, pendingComment: null }))} />
-                </Box>
-              )}
-              {can && (
-                <Box columnGap={1} flexWrap="wrap">
-                  {d.options.map(o => (
-                    <Button key={`pick-${d.id}-${o.key}`} label={`${o.key} 선택`} onPress={() => act($, { kind: 'decide', id: d.id, choice: o.key, note: '' })} />
-                  ))}
-                </Box>
-              )}
-            </Box>
-          ))}
+          {open.map(d => decisionCard(d))}
+          {reviewing.length > 0 && line(C.section(`의견 검토 중 ${reviewing.length}건 (manager가 반영해 다시 연다)`, W))}
+          {reviewing.map(d => {
+            const shown = view.expanded === `dec:${d.id}`
+            return (
+              <Box key={`rev-${d.id}`} flexDirection="column">
+                {wline([{ text: `✎ ${d.id} `, tone: 'info', bold: true }, { text: d.title }, { text: ` · 내 의견: ${d.comments?.[d.comments.length - 1]?.note ?? ''}`, tone: 'dim' }])}
+                <Button key={`rev-toggle-${d.id}`} label={shown ? '접기' : '선택지 보기·바로 선택'} onPress={() => setView($, v => ({ ...v, expanded: shown ? null : `dec:${d.id}` }))} />
+                {shown && decisionCard(d)}
+              </Box>
+            )
+          })}
           {line(C.section(`미리보기 검토 ${waiting.length}건`, W))}
           {waiting.length === 0 && <Text {...dimP}>검토를 기다리는 미리보기가 없다</Text>}
           {waiting.map(t => {

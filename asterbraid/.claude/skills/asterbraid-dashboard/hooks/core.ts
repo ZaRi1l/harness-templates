@@ -598,7 +598,9 @@ export const settleBySnapshot = (runs: Run[], snap: Snapshot | null, now: number
 }
 
 export const slotUsed = (snap: Snapshot) => POOLS.reduce((n, p) => n + (snap.slots[p]?.used ?? 0), 0)
-export const openDecisions = (snap: Snapshot | null): Decision[] => (snap?.decisions ?? []).filter(d => d.state === 'OPEN')
+/** 사용자가 답할 결정. 의견을 남긴 결정은 manager 차례라 빼고 reviewingDecisions로 따로 보인다(Silo). */
+export const openDecisions = (snap: Snapshot | null): Decision[] => (snap?.decisions ?? []).filter(d => d.state === 'OPEN' && !d.comments?.length)
+export const reviewingDecisions = (snap: Snapshot | null): Decision[] => (snap?.decisions ?? []).filter(d => d.state === 'OPEN' && !!d.comments?.length)
 export const awaiting = (snap: Snapshot | null) => (snap?.tasks ?? []).filter(t => t.state === 'AWAITING_APPROVAL')
 /** 자리 비운 동안 추천안으로 정했고 사용자가 아직 확인하지 않은 것. */
 export const pendingAway = (snap: Snapshot | null): AwayEntry[] => (snap?.away_log ?? []).filter(x => x.reviewed === null)
