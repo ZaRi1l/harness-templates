@@ -1079,7 +1079,9 @@ test('결정 의견: 입력 → 한 번 더 확인 → decide comment로 보낸�
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'tab-decisions' })
+  expect((await ui.find({ key: 'opinion-D-1' }))?.props.label).toBe('다른 안·의견') // Silo: 설명이 길어 입력할 자리가 좁았다
   await ui.input({ key: 'opinion-D-1', text: '-카드인데 접을 수 있게' })
+  expect(await ui.find({ type: 'Text', text: /manager가 반영해 다시 연다/ })).toBeDefined() // 설명은 확인 줄에
   expect(calls.argv.some(a => a.includes('comment'))).toBe(false) // 확인 전에는 보내지 않는다
   await ui.press({ key: 'opinion-send-D-1' })
   expect(calls.argv.find(a => a.includes('comment'))?.slice(-5)).toEqual(['decide', 'comment', 'D-1', '--note=-카드인데 접을 수 있게', '--by=tui'])

@@ -710,14 +710,14 @@ export const register: Register = (on, options) => {
               {can && Input && view.pendingComment?.id !== d.id && (
                 <Input
                   key={`opinion-${d.id}`}
-                  label="다른 안·의견 (결정은 열린 채로, manager가 반영해 다시 연다)"
+                  label="다른 안·의견"
                   placeholder="예: 상한 500개, 넘으면 경고만. Enter"
                   onSubmit={text => (text.trim() ? setView($, x => ({ ...x, pendingComment: { id: d.id, text: text.trim() } })) : undefined)}
                 />
               )}
               {can && view.pendingComment?.id === d.id && (
                 <Box columnGap={1} flexWrap="wrap">
-                  {line([{ text: `${d.id}에 의견으로 남길까? "${C.fit(view.pendingComment.text, 40)}" `, tone: 'warn' }])}
+                  {line([{ text: `${d.id}에 의견으로 남길까? "${C.fit(view.pendingComment.text, 40)}" (결정은 열린 채로, manager가 반영해 다시 연다) `, tone: 'warn' }])}
                   <Button key={`opinion-send-${d.id}`} label="의견 남기기" onPress={() => {
                     const pc = view.pendingComment
                     return setView($, x => ({ ...x, pendingComment: null })).then(() => (pc ? act($, { kind: 'comment', id: d.id, note: pc.text }) : undefined))
