@@ -177,6 +177,8 @@ export type View = {
   showDone: boolean
   /** 작업 탭에서 완료·취소 작업을 펼칠지 */
   showDoneTasks: boolean
+  /** 승인·결정 탭에서 자리 비운 동안 정한 것을 모두 펼칠지(자세히와 따로 둔다) */
+  showAllAway?: boolean
   /** 보내기 전 확인을 기다리는 미리보기 수정 요청(승인 대신 잘못 쓰는 일을 막는다) */
   pendingRevise: { task: string; version: number; text: string } | null
   /** 보내기 전 확인을 기다리는 결정 의견 */

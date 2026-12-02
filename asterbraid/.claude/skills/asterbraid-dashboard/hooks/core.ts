@@ -20,7 +20,7 @@ export const REVIEW_LABEL: Record<string, string> = { off: '끔', deep: 'deep �
 /** 우선순위는 배정 순서에만 쓰인다. 이미 배정된(진행 중) 작업에는 효과가 없어 버튼을 보이지 않는다. */
 export const PRIORITY_STATES = ['PENDING', 'READY', 'AWAITING_APPROVAL', 'RETRY', 'BLOCKED']
 export const canReprioritize = (t: SnapTask) => PRIORITY_STATES.includes(t.state)
-export const DEFAULT_VIEW: View = { tab: 'overview', layout: null, palette: null, filter: 'all', taskMode: 'list', expanded: null, errorsOnly: false, showDone: false, showDoneTasks: false, pendingRevise: null, lastAction: null }
+export const DEFAULT_VIEW: View = { tab: 'overview', layout: null, palette: null, filter: 'all', taskMode: 'list', expanded: null, errorsOnly: false, showDone: false, showDoneTasks: false, showAllAway: false, pendingRevise: null, lastAction: null }
 export const EMPTY_META: SnapMeta = { root: null, stateDir: null, readAtMs: 0, checkedMs: 0, mtimeMs: 0, error: null, stale: false }
 
 export type Tone = 'ok' | 'warn' | 'err' | 'dim' | 'accent' | 'info' | 'plain'
@@ -107,6 +107,7 @@ export const normalizeView = (v: unknown): View => {
     errorsOnly: x.errorsOnly === true,
     showDone: x.showDone === true,
     showDoneTasks: x.showDoneTasks === true,
+    showAllAway: x.showAllAway === true,
     pendingRevise: x.pendingRevise && typeof x.pendingRevise === 'object' && typeof x.pendingRevise.text === 'string' ? x.pendingRevise : null,
     pendingComment: x.pendingComment && typeof x.pendingComment === 'object' && typeof x.pendingComment.text === 'string' ? x.pendingComment : null,
     lastAction: typeof x.lastAction === 'string' ? x.lastAction : null,

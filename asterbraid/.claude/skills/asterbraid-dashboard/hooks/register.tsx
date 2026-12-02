@@ -775,7 +775,7 @@ export const register: Register = (on, options) => {
               {can && <Button key="keep-all" label="모두 이대로 둠" onPress={async () => { for (const x of C.pendingAway(snap)) await act($, { kind: 'awayReview', key: x.key, redo: false }) }} />}
             </Box>
           )}
-          {(view.expanded === 'away-all' ? C.pendingAway(snap) : C.pendingAway(snap).slice(-C.AWAY_SHOWN)).map(x => {
+          {(view.showAllAway ? C.pendingAway(snap) : C.pendingAway(snap).slice(-C.AWAY_SHOWN)).map(x => {
             const open = view.expanded === `away:${x.key}`
             return (
               <Box key={`aw-${x.key}`} flexDirection="column" marginBottom={1}>
@@ -790,7 +790,7 @@ export const register: Register = (on, options) => {
             )
           })}
           {C.pendingAway(snap).length > C.AWAY_SHOWN && (
-            <Button key="away-all" label={view.expanded === 'away-all' ? '최근 것만 보기' : `모두 보기 (${C.pendingAway(snap).length}건)`} onPress={() => setView($, v => ({ ...v, expanded: v.expanded === 'away-all' ? null : 'away-all' }))} />
+            <Button key="away-all" label={view.showAllAway ? '최근 것만 보기' : `모두 보기 (${C.pendingAway(snap).length}건)`} onPress={() => setView($, v => ({ ...v, showAllAway: !v.showAllAway }))} />
           )}
         </Box>
       )

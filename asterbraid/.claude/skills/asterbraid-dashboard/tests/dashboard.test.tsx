@@ -846,6 +846,9 @@ test('승인·결정 탭: 자동으로 정한 것은 최근 3건만 보이고, �
   expect(await ui.find({ type: 'Button', key: 'keep-D-a' })).toBeUndefined() // 접혀 있다
   await ui.press({ key: 'away-all' })
   expect(await ui.find({ type: 'Button', key: 'keep-D-a' })).toBeDefined()
+  await ui.press({ key: 'more-D-a' }) // Silo: 모두 보기에서 자세히를 누르면 목록이 다시 접혔다
+  expect(await ui.find({ type: 'Button', key: 'keep-D-a' })).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'more-D-a' }))?.props.label).toBe('접기')
   await ui.press({ key: 'keep-all' })
   expect(calls.argv.filter(a => a.includes('away-review')).length).toBe(5)
   await ui.unmount()
