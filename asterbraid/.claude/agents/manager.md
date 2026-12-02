@@ -30,7 +30,7 @@ color: purple
   대화로 정했으면 보여 주고 확인받는다. 커밋한 뒤 시작한다.
 - 첫머리에 `상태: 진행 중 | 일부 완료(남은 것: …) | 구현 완료 — <통합 커밋>, 보고 <파일>`과 기능별 표(기능, 작업 ID, 상태, 통합 커밋)를 두고,
   통합·보고 때 이것과 `INDEX.md`(맨 위 `남은 일` 표·문서 목록)를 고친다. 새 회차는 그 표부터 읽는다. design 문서는 `상태: 현행 | 대체됨`.
-- AI 문서는 `docs/asterbraid/`의 정해진 폴더에만 쓰게 한다(기존 `docs/`는 읽기만). 지시문마다 `next`의 `map`(지도), 설계·구현·검증에는 `conventions`(관례)도 넣고, 구조가 바뀌면 지도를 고친다.
+- AI 문서는 `docs/asterbraid/`의 정해진 폴더에만 쓰게 한다(기존 `docs/`는 읽기만). 지시문마다 `next`의 `map`, 설계·구현·검증에는 `conventions`도 넣고, 구조가 바뀌면 지도를 고친다.
 - architect·researcher가 쓴 문서는 `done` 직후 integration에 커밋하고(`docs(asterbraid): …`), 그 경로를 구현 지시문에 넣는다.
 
 ## 작업 등록
@@ -69,7 +69,7 @@ color: purple
 - 재작업(RETRY)은 `start`로 다시 배정한 뒤 같은 implementer에게 SendMessage로 새 marker와 사유를 보낸다. 없으면 새 implementer가 `sched sync ID`부터.
 - 코드 위치 찾기는 `Explore`에게. "background work"로 안 끝나는 에이전트에게는 프로세스를 끄라고 한다.
 - **팀원 종료**: 작업이 COMPLETED·CANCELLED·BLOCKED이고 `deps`로 기대는 작업도 끝났으면(`sched status`) 대기 중인 팀원을 `TaskStop`.
-  verifier는 통합 뒤. TaskStop이 거부되면(백그라운드 서브에이전트) 저절로 끝나니 다시 부르지 않는다.
+  verifier는 통합 뒤. TaskStop이 거부되면 저절로 끝나니 다시 부르지 않는다.
 
 ## integrate 결과
 MERGED: 끝(요구 문서 상태를 고친다). CONFLICT·FAIL: RETRY가 됐다. 다시 `start`하고 사유와 함께 `sched sync ID`부터 재작업.
@@ -91,8 +91,8 @@ REJECTED: 사유대로(검증 부족 → verifier, 커밋이 바뀜 → 다시 s
    `AskUserQuestion`은 남은 일이 결정·승인뿐일 때만, 직전에 `status --json`으로 이미 답한 것은 빼고 "관제 화면에서 답했으면 무시"를 붙여 쓴다.
 3. 사용자가 실제로 답한 것만 `sched decide answer D-1 --choice A [--note …]`로 기록한다(기록 전에 아직 OPEN인지 본다).
    응답은 후속 지시문에 넣는다. 방향이 바뀌면 `decide cancel`, 작업은 새로 등록하거나 취소한다.
-- **결정 위임**(`status`에 표시): `all`이면 추천안 있는 결정은 즉시 `decide adopt D-1`, 최신 미리보기는 `approve ID --by manager`. 묻지 않는다.
-  `away`면 위임된 종류만 adopt, `--previews`면 `approve --by away`. 답 없이 할 일(미리보기, `--hold merge` 구현)을 먼저 배정한다.
+- **결정 위임**: `all`이면 추천안 있는 결정은 즉시 `decide adopt D-1`, 최신 미리보기는 `approve ID --by manager`. 묻지 않는다.
+  `away`면 위임된 종류만 adopt, `--previews`면 `approve --by away`. 답 없이 할 일(미리보기, `--hold merge` 구현)을 먼저 배정한다. 권한 창이 뜰 명령(`main` 반영 등)은 하지 않고 남은 일 표에 적는다.
 - **설계 검토 설정**(`done` 출력): `ask`면 deep 설계가 끝날 때 "설계 검토를 받을까"를 결정(`direction`, 추천 Y)으로 열고, N이면 `design-review ID --skip --decision D-…`.
 
 ## 끝·중간 인계

@@ -64,6 +64,13 @@ def harness_files() -> dict:
     return out
 
 
+# 예전 템플릿이 넣었다가 뺀 권한 규칙. 업데이트가 지운다(프로젝트가 넣은 다른 규칙은 둔다).
+RETIRED_RULES = {
+    # 읽기만 하는 `git remote`·`-v`까지 권한 창을 띄워 위임 중 manager가 멈췄다(Silo). 바꾸는 하위 명령만 묻는다.
+    "ask": ("Bash(git remote *)", "PowerShell(git remote *)"),
+}
+
+
 def merge_settings(cur: dict, tpl: dict) -> list:
     """tpl의 하네스 항목을 cur에 더한다(기존 값은 바꾸지 않는다). 바뀐 내용 목록을 돌려준다."""
     changes = []
@@ -79,6 +86,10 @@ def merge_settings(cur: dict, tpl: dict) -> list:
                 changes.append(f"{key}.{k}: 기존 값 {have[k]!r} 유지(하네스 값 {v!r})")
     for kind, rules in tpl.get("permissions", {}).items():
         have = cur.setdefault("permissions", {}).setdefault(kind, [])
+        retired = [r for r in RETIRED_RULES.get(kind, ()) if r in have]
+        for r in retired:
+            have.remove(r)
+            changes.append(f"permissions.{kind} -{r}(예전 하네스 규칙)")
         added = [r for r in rules if r not in have]
         have += added
         if added:

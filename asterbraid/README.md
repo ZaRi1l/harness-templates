@@ -116,7 +116,7 @@ uv run --no-project python <템플릿 위치>/asterbraid/asterbraid.py install .
 … asterbraid.py rollback <프로젝트 폴더>         # 직전 install·update를 되돌린다
 ```
 - 하네스 파일(agents·hooks·skills·`.claude/asterbraid.md`)은 복사한다. 같은 이름의 다른 파일이 있으면 덮지 않고 알린다.
-- `settings.json`은 기존 값을 두고 하네스 권한·Hook·Mod만 더한다. Hook은 matcher와 실행 명령이 같으면 같은 것으로 보고 프로젝트의 timeout 등을 지키며, 같은 명령이 여러 번 등록돼 있으면 첫 것만 남긴다(`check`가 중복을 알린다). `.gitignore`는 빠진 줄만, 기존 `CLAUDE.md`는 끝에 `@.claude/asterbraid.md` 한 줄만 더한다.
+- `settings.json`은 기존 값을 두고 하네스 권한·Hook·Mod만 더한다. Hook은 matcher와 실행 명령이 같으면 같은 것으로 보고 프로젝트의 timeout 등을 지키며, 같은 명령이 여러 번 등록돼 있으면 첫 것만 남긴다(`check`가 중복을 알린다). 예전 하네스가 넣었다가 뺀 권한 규칙(예: 읽기 명령까지 묻던 `git remote *`)은 지운다. `.gitignore`는 빠진 줄만, 기존 `CLAUDE.md`는 끝에 `@.claude/asterbraid.md` 한 줄만 더한다.
 - `update`는 직접 고치지 않은 하네스 파일만 바꾼다. 프로젝트 설정(`verify.config.json`, `auto.config.json`)은 건드리지 않는다.
 - 바꾸기 전 원본을 `.claude/asterbraid.backup/<시각>/`에 남긴다(최근 3개, `.gitignore`됨). 중간에 실패하면(파일이 잡혀 있는 등) 모두 원래대로 되돌리고, `rollback`으로 직전 상태로 돌아갈 수 있다.
 - 필요한 것: git, [uv](https://docs.astral.sh/uv/)(Hook·sched가 `uv run --offline`으로 돈다. 처음이면 `uv python install 3.12`). `check`가 없으면 알린다. PATH는 `settings.json`에 넣지 않는다.

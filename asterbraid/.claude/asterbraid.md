@@ -56,6 +56,6 @@
 - `integrate.py`: 검증된 커밋만, 임시 worktree에서 병합·전체 테스트 뒤 통과한 것만 통합 브랜치에 반영. 보호 브랜치 거부.
   열린 사용자 결정에 묶인 작업은 통합하지 않는다(`--hold merge` 결정은 구현·검증은 두고 통합만 막는다).
 - `verify.py`: Stop / implementer 종료 때 테스트. PASS·SKIP만 통과다.
-- `settings.json`: push·PR 생성·`.env` 읽기 거부. 직접 하는 rebase·`reset --hard`·`branch -D`·`remote`와 `.claude/` 수정은 승인 필요.
-  `git merge`·`git worktree remove`는 자동 루프가 멈추지 않도록 허용한다. 그래도 통합 브랜치 병합은 `integrate.py`로만 한다(지침).
+- `settings.json`: push·PR 생성·`.env` 읽기 거부. 직접 하는 rebase·`reset --hard`·`branch -D`·`remote` 변경과 `.claude/` 수정은 승인 필요.
+  `git merge`·`git worktree remove`는 자동 루프가 멈추지 않도록 허용한다. 통합 브랜치 병합은 `integrate.py`로만 한다(지침).
 - 사용자 결정·미리보기 승인은 사용자가 실제로 답한 것만 기록한다. 예외: 사용자가 켠 위임(`sched away`·`decision-policy all`, `by away`·`manager`).

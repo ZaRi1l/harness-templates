@@ -975,6 +975,26 @@ class TestInstaller(unittest.TestCase):
         self.ok("update", str(self.target), "--apply")
         self.assertEqual((self.target / ".claude/settings.json").read_bytes(), before)  # 다시 돌려도 늘지 않는다
 
+    def test_ask_rules_only_catch_changes_and_update_drops_retired_ones(self):
+        """Silo: `git remote *` ask가 읽기만 하는 `git remote`까지 막아 위임 중 manager가 권한 창에서 멈췄다.
+        바꾸는 하위 명령만 묻고, 업데이트는 예전 넓은 규칙을 빼되 프로젝트가 넣은 규칙은 둔다."""
+        ask = json.loads((self.TEMPLATE / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["ask"]
+        self.assertNotIn("Bash(git remote *)", ask)
+        for sub in ("add", "set-url", "remove", "rm", "rename"):
+            self.assertIn(f"Bash(git remote {sub} *)", ask)
+            self.assertIn(f"PowerShell(git remote {sub} *)", ask)
+        self.ok("install", str(self.target), "--apply")
+        s = self.settings()
+        s["permissions"]["ask"] += ["Bash(git remote *)", "PowerShell(git remote *)", "Bash(rm -rf *)"]
+        (self.target / ".claude/settings.json").write_text(json.dumps(s), encoding="utf-8")
+        out = self.ok("update", str(self.target), "--apply")
+        self.assertIn("Bash(git remote *)", out)
+        ask = self.settings()["permissions"]["ask"]
+        self.assertNotIn("Bash(git remote *)", ask)
+        self.assertNotIn("PowerShell(git remote *)", ask)
+        self.assertIn("Bash(rm -rf *)", ask)
+        self.assertIn("Bash(git remote add *)", ask)
+
     def test_update_replaces_only_untouched_harness_files(self):
         import shutil
         tpl = self.tmp / "tpl"
@@ -1336,7 +1356,8 @@ class TestAgentRules(unittest.TestCase):
                        "하네스·도구 문제", "asterbraid-procedures", "asterbraid-bootstrap",
                        "산출물: `output` 경로", "옮겨 쓰고 닫는다(우회 아님)",  # e2e6 E6-1·E6-2
                        "COMPLETED·CANCELLED·BLOCKED", "TaskStop이 거부되면",  # e2e6 E6-4
-                       "`approve ID --by manager`", "묻지 않는다"):  # e2e8: 전체 위임이면 결정·미리보기를 직접 처리
+                       "`approve ID --by manager`", "묻지 않는다",  # e2e8: 전체 위임이면 결정·미리보기를 직접 처리
+                       "권한 창이 뜰 명령"):  # Silo: 위임 중 `git remote` 권한 창에서 밤새 멈췄다
             self.assertIn(phrase, m)
         self.assertIn("TaskStop", m.split("---", 2)[1])  # tools에 있어야 쓸 수 있다
         self.assertLessEqual(len(m.splitlines()), 109)
