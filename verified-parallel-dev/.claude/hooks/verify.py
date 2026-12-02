@@ -102,7 +102,6 @@ def finish(status: str, code: int, message: str) -> int:
         duration_s=round(time.time() - T0, 1),
     )
     print(f"[verify] {status}: {message}", file=sys.stderr)
-    release_lock()
     report_path = PATHS.get("report")
     if report_path:
         try:
@@ -114,6 +113,7 @@ def finish(status: str, code: int, message: str) -> int:
             log(f"warning: could not write report {report_path}: {e}")
     else:
         log("warning: no git dir available; JSON report not written")
+    release_lock()  # after the report, so the next run never sees a half-written one
     return code
 
 
@@ -187,8 +187,10 @@ def acquire_lock(wait_s: float, stale_s: float):
             waited = True
             time.sleep(1)
             continue
+        PATHS["lock_token"] = os.urandom(8).hex()
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"pid": os.getpid(), "started": time.time(), "event": REPORT.get("event")}, fh)
+            json.dump({"pid": os.getpid(), "started": time.time(), "event": REPORT.get("event"),
+                       "token": PATHS["lock_token"]}, fh)
         PATHS["lock_held"] = True
         return not waited
 
@@ -196,8 +198,10 @@ def acquire_lock(wait_s: float, stale_s: float):
 def release_lock() -> None:
     if PATHS.pop("lock_held", False):
         try:
+            if json.loads(PATHS["lock"].read_text(encoding="utf-8")).get("token") != PATHS.get("lock_token"):
+                return  # taken over as stale by another run; that lock is theirs
             PATHS["lock"].unlink()
-        except OSError as e:
+        except (OSError, ValueError) as e:
             log(f"warning: could not remove lock {PATHS['lock']}: {e}")
 
 
@@ -355,6 +359,16 @@ def fingerprint(root: Path, head: str | None, dirty: list[tuple[str, str]], pyth
         if f.is_file():
             h.update(hashlib.sha256(f.read_bytes()).digest())
     return h.hexdigest()
+
+
+def tree_changed(root: Path, head: str | None, dirty: list[tuple[str, str]], python: str, fp: str) -> bool:
+    """Did HEAD or the tested files change while the tests ran? New untracked files are ignored:
+    tests often write output files, and those are not edits to the code under test."""
+    try:
+        now = [e for e in uncommitted_changes(root) if e[0] != "??" or e in dirty]
+        return resolve_head(root) != head or fingerprint(root, head, now, python) != fp
+    except (RuntimeError, OSError):
+        return True
 
 
 def load_state() -> dict:
@@ -569,6 +583,12 @@ def main() -> int:
     PATHS["log"].write_text(output, encoding="utf-8")
     elapsed = f"{time.time() - started:.0f}s"
     REPORT.update(test_returncode=proc.returncode, log_path=str(PATHS["log"]))
+
+    if tree_changed(root, head, dirty, python, fp):
+        return finish("FAIL", fail_code,
+                      "the working tree (HEAD or tested files) changed while tests were running, so this result "
+                      "does not belong to one tree and was not recorded. Run verify again after edits stop.\n"
+                      f"Full log: {PATHS['log']}")
 
     # Environment failures (missing dependency, out of memory) say nothing about the code under test.
     if proc.returncode != 0:

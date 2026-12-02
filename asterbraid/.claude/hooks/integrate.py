@@ -181,7 +181,12 @@ def attempt(root: Path, cfg: dict, task_id: str):
                    + (f", 로그 {kept}" if kept else ""), kind="integration_test")
             return "FAIL", (f"병합 결과가 전체 테스트를 통과하지 못했다. 통합 브랜치는 그대로다."
                             + (f" 전체 로그: {kept}" if kept else "") + f"\n{reason}"), {}
-        # 반영: 통합 브랜치가 그사이 움직였거나 더러워졌으면 이 결과를 쓰지 않는다
+        # 반영: 메인 체크아웃이 통합 브랜치를 떠났으면(그대로 두면 그 브랜치에 fast-forward된다) 반영하지 않는다
+        if S.git(root, "rev-parse", "--abbrev-ref", "HEAD") != info["integ"]:
+            settle(root, cfg, task_id, "READY_TO_MERGE", "테스트 중 메인 체크아웃이 통합 브랜치를 떠났다")
+            return "BLOCKED", (f"테스트하는 동안 메인 체크아웃이 통합 브랜치 '{info['integ']}'를 떠났다. "
+                               "아무 브랜치도 바꾸지 않았다. 통합 브랜치로 돌아온 뒤 다시 통합한다"), {}
+        # 통합 브랜치가 그사이 움직였거나 더러워졌으면 이 결과를 쓰지 않는다
         if S.git(root, "rev-parse", info["integ"]) != base or dirty(root):
             settle(root, cfg, task_id, "READY_TO_MERGE", "테스트 중 통합 브랜치가 바뀌었다")
             return "STALE", "테스트하는 동안 통합 브랜치가 바뀌었다", {}

@@ -751,6 +751,29 @@ class TestSnapshotFailure(ModsCase):
         self.assertIn("error", err)
 
 
+class TestLockOwnership(unittest.TestCase):
+    """오래돼 남에게 넘어간 잠금을 원래 주인이 끝나며 지우면 안 된다(리뷰 P2)."""
+
+    def test_release_keeps_lock_taken_over_by_another_process(self):
+        import tempfile
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / MODS / ".claude/hooks"))
+        try:
+            import sched_store
+        finally:
+            sys.path.pop(0)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "state.lock"
+            lock = sched_store.FileLock(path, timeout=1, stale=60)
+            lock.acquire()
+            path.write_text("99999 other", encoding="utf-8")  # stale로 치워지고 다른 프로세스가 잡았다
+            lock.release()
+            self.assertEqual(path.read_text(encoding="utf-8"), "99999 other")
+            path.unlink()
+            with sched_store.FileLock(path, timeout=1, stale=60):
+                self.assertTrue(path.exists())
+            self.assertFalse(path.exists())  # 내 잠금은 지운다
+
+
 class TestModManifest(unittest.TestCase):
     """Mod 파일끼리의 약속. Mod 자체 동작은 `claude plugin test`가 검사한다."""
     MOD = Path(base.__file__).resolve().parent.parent / MODS / ".claude/skills/asterbraid-dashboard"
@@ -1541,6 +1564,37 @@ class TestSiloOvernight(ModsCase):
         self.assertIn(ask[-1], self.settings_local()["permissions"]["deny"])
         self.ok("back")
         self.assertEqual(self.settings_local()["permissions"]["deny"], [ask[0]])
+
+    def test_delegation_guard_keeps_record_when_settings_write_fails(self):
+        """복귀 때 settings.local.json 쓰기가 실패해도 넣은 deny의 기록은 남아 다음 복귀가 뺀다(리뷰 P1)."""
+        local = self.repo.path / ".claude/settings.local.json"
+        self.ok("decision-policy", "all")
+        saved = local.read_text(encoding="utf-8")
+        local.unlink()
+        local.mkdir()  # 파일 자리에 폴더: 쓰기가 실패한다
+        self.assertIn("바꾸지 못했다", json.dumps(self.ok("decision-policy", "direct"), ensure_ascii=False))
+        local.rmdir()
+        local.write_text(saved, encoding="utf-8")
+        self.ok("decision-policy", "direct")
+        self.assertFalse(local.exists())
+
+    def test_integration_refuses_when_main_checkout_left_branch_during_test(self):
+        """통합 시험 도중 메인 체크아웃이 다른 브랜치로 바뀌면 그 브랜치에 fast-forward하지 않는다(리뷰 P1)."""
+        self.repo.write("tests/test_switch.py",
+                        "import subprocess, unittest\nfrom pathlib import Path\n\n"
+                        "class S(unittest.TestCase):\n"
+                        "    def test(self):\n"
+                        "        if Path.cwd().name.startswith('_integrate-'):  # 통합 시험 중에만 사용자가 main으로 바꾼다\n"
+                        "            subprocess.run(['git', '-C', str(Path.cwd().parents[2]), 'switch', '-q', 'main'], check=True)\n")
+        self.repo.git("add", "-A")
+        self.repo.git("commit", "-qm", "switch test")
+        self.repo.git("branch", "-f", "main", "integration")
+        main = self.head("main")
+        self.ready_to_merge("A")
+        code, status, out = self.integrate("A")
+        self.assertEqual((code, status), (2, "BLOCKED"), out)
+        self.assertEqual(self.head("main"), main)
+        self.assertEqual(self.state("A")["state"], "READY_TO_MERGE")
 
     def test_delegation_guard_cleans_up_file_it_created(self):
         local = self.repo.path / ".claude/settings.local.json"

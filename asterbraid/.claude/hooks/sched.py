@@ -955,7 +955,7 @@ def guard_asks(root: Path, st: dict, on: bool) -> str | None:
     if on:
         added = [r for r in dict.fromkeys(asks) if r not in deny]
         deny += added
-        st["ask_guard"] = {"rules": prev["rules"] + added, "created": prev["created"] or not path.is_file()}
+        guard = {"rules": prev["rules"] + added, "created": prev["created"] or not path.is_file()}
         msg = f"위임 중 ask 규칙 {len(prev['rules']) + len(added)}개를 {LOCAL_SETTINGS.as_posix()} deny로 바꿨다(돌아오면 되돌린다)"
     else:
         if not prev["rules"]:
@@ -966,7 +966,7 @@ def guard_asks(root: Path, st: dict, on: bool) -> str | None:
                 del perms[key]
         if not perms:
             del local["permissions"]
-        st["ask_guard"] = None
+        guard = None
         msg = f"ask 규칙 {len(prev['rules'])}개를 deny에서 되돌렸다"
     try:
         if not on and not local and prev["created"]:
@@ -975,7 +975,8 @@ def guard_asks(root: Path, st: dict, on: bool) -> str | None:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(local, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     except OSError as e:
-        return f"권한 규칙을 바꾸지 못했다({e})"
+        return f"권한 규칙을 바꾸지 못했다({e})"  # 기록은 그대로: 다음 전환이 하네스가 넣은 deny를 안다
+    st["ask_guard"] = guard
     return msg
 
 

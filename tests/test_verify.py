@@ -34,6 +34,27 @@ class TestVerify(RepoTestCase):
         r = self.assertStatus(proc, "FAIL", 1)
         self.assertTrue(r["loop_guard_applied"])
 
+    def test_tree_changed_during_test_run_is_not_a_pass(self):
+        """시험 도중 작업 트리가 바뀌면 그 결과는 어느 트리의 것인지 모른다. PASS로 남기지 않는다(리뷰 P1)."""
+        self.repo.write("tests/test_touch.py",
+                        "import unittest\nfrom pathlib import Path\n\n"
+                        "class T(unittest.TestCase):\n"
+                        "    def test(self):\n"
+                        f"        Path('src/m.py').write_text({GOOD + '# touched' + chr(10)!r})  # 추적 파일을 고친다\n")
+        r = self.assertStatus(self.repo.verify(), "FAIL", 2)
+        self.assertIn("changed while", r["reason"])
+        self.assertFalse(r.get("cached"))
+        self.assertStatus(self.repo.verify(), "PASS", 0)  # 다시 돌리면 같은 트리라 통과
+
+    def test_new_output_file_written_by_tests_is_not_a_change(self):
+        """시험이 새로 만드는 출력 파일(보고서 등)은 코드 수정이 아니다. 매번 새 worktree인 통합 시험도 통과해야 한다."""
+        self.repo.write("tests/test_out.py",
+                        "import unittest\nfrom pathlib import Path\n\n"
+                        "class T(unittest.TestCase):\n"
+                        "    def test(self):\n"
+                        "        Path('src/report.txt').write_text('done')\n")
+        self.assertStatus(self.repo.verify(), "PASS", 0)
+
     def test_missing_module_is_blocked(self):
         self.repo.write("src/m.py", "import nosuchmod\n" + GOOD)
         self.assertStatus(self.repo.verify(), "BLOCKED", 2)

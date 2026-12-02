@@ -103,13 +103,15 @@ class FileLock:
 
     def __init__(self, path: Path, timeout: float, stale: float):
         self.path, self.timeout, self.stale = path, timeout, stale
+        self.token = ""
 
     def acquire(self) -> None:
         deadline = time.time() + self.timeout
         while True:
             try:
                 fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, f"{os.getpid()} {now()}".encode())
+                self.token = f"{os.getpid()} {now()} {os.urandom(4).hex()}"
+                os.write(fd, self.token.encode())
                 os.close(fd)
                 HELD_LOCKS.add(self.path)
                 return
@@ -125,9 +127,11 @@ class FileLock:
                 time.sleep(0.05)
 
     def release(self) -> None:
+        """stale로 치워져 다른 프로세스가 잡은 잠금은 지우지 않는다."""
         HELD_LOCKS.discard(self.path)
         with contextlib.suppress(OSError):
-            os.unlink(str(self.path))
+            if self.path.read_text(encoding="utf-8") == self.token:
+                os.unlink(str(self.path))
 
     def __enter__(self):
         self.acquire()
