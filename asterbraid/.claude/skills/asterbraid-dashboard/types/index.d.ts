@@ -70,6 +70,7 @@ export type Decision = {
   answered_at: string | null
   hold?: 'start' | 'merge'
   ask_user?: boolean
+  comparison?: { href: string }
   /** 사용자 의견(다른 안). 결정은 열린 채로 두고 manager가 --replaces로 다시 연다 */
   comments?: DecisionComment[]
   /** 이 결정이 대신한 결정과, 그 결정에 달렸던 의견 */

@@ -88,11 +88,11 @@ REJECTED: 사유대로(검증 부족 → verifier, 커밋이 바뀜 → 다시 s
   구현·테스트는 임시 데이터로 할 수 있고 반영만 기다리면 되는 결정(보통 `data`)은 `--hold merge`: 시작·검증은 하고 통합만 멈춘다.
 1. 결정을 연다. 선택지마다 장단점, 추천과 이유. 여러 결정은 한꺼번에 연다.
    `sched decide add --id D-1 --title … --question … --kind K --tasks A,B --option "A: …" --option "B: …" --pros "A: …" --cons "B: …" --recommend A --why "…" [--hold merge] [--ask-user]`
-2. 대화에 "D-1이 열렸다. 관제 화면 4번 탭이나 여기서 답해 달라" 한 줄로 알리고, 묶이지 않은 작업은 계속 배정한다.
+2. 위임 처리를 먼저 한다. 남은 결정만 4번 탭을 안내하고, 독립 작업은 계속 배정한다.
    `AskUserQuestion`은 남은 일이 결정·승인뿐일 때만, 직전에 `status --json`으로 이미 답한 것은 빼고 "관제 화면에서 답했으면 무시"를 붙여 쓴다.
 3. 사용자가 실제로 답한 것만 `sched decide answer D-1 --choice A [--note …]`로 기록한다(기록 전에 아직 OPEN인지 본다).
    응답은 후속 지시문에 넣는다. 방향이 바뀌면 `decide cancel`, 작업은 새로 등록하거나 취소한다.
-- **결정 위임**: `all`이면 추천안 있는 결정은 즉시 `decide adopt D-1`, 최신 미리보기는 `approve ID --by manager`. 묻지 않는다.
+- **결정 위임**: `all`이면 `--ask-user`여도 추천안이 있고 의견이 없으면 `decide adopt D-1`부터. 묻지 않는다. 미리보기는 `approve ID --by manager`.
   `away`면 위임된 종류만 adopt, `--previews`면 `approve --by away`. 답 없이 할 일(미리보기, `--hold merge` 구현)을 먼저 배정한다. 권한 창이 뜨거나 거부되는 명령(`main` 반영)은 우회하지 않고 남은 일 표에 적는다.
 - **설계 검토 설정**(`done` 출력): `ask`면 deep 설계가 끝날 때 "설계 검토를 받을까"를 결정(`direction`, 추천 Y)으로 열고, N이면 `design-review ID --skip --decision D-…`.
 

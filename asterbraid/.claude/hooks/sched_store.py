@@ -98,8 +98,42 @@ def config() -> dict:
     return cfg
 
 
+def lock_owner_may_be_alive(path: Path) -> bool:
+    """통합 잠금은 PID가 종료됐다고 확인된 경우에만 회수한다."""
+    try:
+        pid = int(path.read_text(encoding="utf-8").split()[0])
+        if not 0 < pid <= 0x7fffffff:
+            return True
+    except (OSError, ValueError, IndexError):
+        return True
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER: PID가 없다
+        try:
+            return kernel.WaitForSingleObject(handle, 0) != 0  # WAIT_OBJECT_0: 종료
+        finally:
+            kernel.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)  # 신호를 보내지 않고 존재 여부만 확인한다
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
 class FileLock:
-    """O_EXCL 잠금 파일. stale 초를 넘긴 잠금은 죽은 프로세스의 것으로 보고 치운다."""
+    """O_EXCL 잠금 파일. 통합 잠금의 만료는 소유자 종료도 확인한다."""
 
     def __init__(self, path: Path, timeout: float, stale: float):
         self.path, self.timeout, self.stale = path, timeout, stale
@@ -117,7 +151,8 @@ class FileLock:
                 return
             except (FileExistsError, PermissionError):  # Windows는 지워지는 중인 파일에 PermissionError를 낸다
                 try:
-                    if time.time() - self.path.stat().st_mtime > self.stale:
+                    if (time.time() - self.path.stat().st_mtime > self.stale
+                            and (self.path.name != "integrate.lock" or not lock_owner_may_be_alive(self.path))):
                         os.unlink(str(self.path))
                         continue
                 except OSError:

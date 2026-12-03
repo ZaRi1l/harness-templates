@@ -49,12 +49,14 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import html
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -371,18 +373,77 @@ def cmd_approve(a, root, cfg):
 def cmd_revise(a, root, cfg):
     with store(root) as st:
         t = get(st, a.id)
-        if t["state"] != "AWAITING_APPROVAL":
-            raise Refused(f"{t['id']}는 승인 대기 중이 아니다({t['state']})")
-        latest = len(t["preview"]["versions"])
-        if a.version and a.version != latest:
-            raise Refused(f"v{a.version}이 아니라 v{latest}이 최신이다. v{latest}을 보고 다시 판단한다")
-        t["preview"]["feedback"].append({"at": now(), "on": latest, "text": a.feedback, "by": a.by})
-        transition(t, "PENDING", f"미리보기 수정 요청: {a.feedback}")
+        preview = t["preview"]
+        latest = len(preview["versions"])
+        waiting = t["state"] == "AWAITING_APPROVAL"
+        automatic = latest and preview["approved"] == latest and (preview.get("approval") or {}).get("by") in ("away", "manager")
+        if not waiting and (not automatic or t["state"] == "CANCELLED" or a.by in ("away", "manager")):
+            raise Refused(f"{t['id']}는 수정 요청을 받을 미리보기가 없다({t['state']})")
+        if (not waiting and not a.version) or (a.version and a.version != latest):
+            raise Refused(f"최신 미리보기 v{latest}을 보고 --version {latest}으로 요청한다")
+        feedback = a.feedback.strip()
+        if not feedback:
+            raise Refused("수정할 내용을 쓴다")
+        reopen = t["state"] in ("READY", "BLOCKED") and t.get("base") is None
+        note = {"at": now(), "on": latest, "text": feedback, "by": a.by}
+        if not waiting and not reopen:
+            note["followup"] = True
+        preview["feedback"].append(note)
+        if waiting or reopen:
+            preview["approved"], preview["approval"] = None, None
+            transition(t, "PENDING", f"미리보기 수정 요청: {feedback}")
+        if automatic:
+            for entry in st["away_log"]:
+                if entry["kind"] == "preview" and entry["key"] == t["id"] and entry.get("version") == latest and entry["reviewed"] is None:
+                    entry["reviewed"] = "revise"
         return brief(t)
 
 
 PREVIEW_UI = HOOKS.parent / "previewUI" / "preview.html"  # 화면 소스. 생성물은 <git common dir>/claude-auto/previews/
 DATA_SLOT = '<script id="auto-data" type="application/json">__AUTO_DATA__</script>'
+
+
+def comparison_content(root: Path, decision: dict) -> str | None:
+    href = (decision.get("comparison") or {}).get("href")
+    ident = decision["id"]
+    if decision["kind"] != "ui" or not SAFE_ID.fullmatch(ident) or not isinstance(href, str):
+        return None
+    match = re.fullmatch(rf"decision-comparisons/{re.escape(ident)}-([a-f0-9]{{64}})\.html", href)
+    if not match:
+        return None
+    path = preview_dir(root) / href
+    try:
+        if path.resolve(strict=True) != state_dir(root).resolve() / "previews" / href or not path.is_file():
+            return None
+        content = path.read_bytes()
+        if hashlib.sha256(content).hexdigest() == match[1]:
+            return content.decode("utf-8-sig")
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+def comparison_view(root: Path, decision: dict) -> dict:
+    content = comparison_content(root, decision)
+    if content is None or decision["state"] != "OPEN":
+        raise Refused("열린 결정의 검증된 비교 화면이 없다. 다시 첨부한다")
+    out = preview_dir(root) / f"comparison-view-{decision['id']}.html"
+    page = ('<!doctype html><meta charset="utf-8"><title>비교 화면</title>'
+            '<style>body{margin:0}iframe{width:100%;height:100vh;border:0;display:block}</style>'
+            '<iframe title="비교 화면" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="'
+            + html.escape(content, quote=True) + '"></iframe>')
+    # 기존 파일/링크를 따라 쓰지 않고 새 문서로 교체한다.
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=out.parent, delete=False) as fh:
+        tmp = Path(fh.name)
+        try:
+            fh.write(page)
+            fh.close()
+            os.replace(tmp, out)
+        finally:
+            fh.close()
+            with contextlib.suppress(FileNotFoundError):
+                tmp.unlink()
+    return {"dashboard": str(out)}
 
 
 def cmd_dashboard(a, root, cfg):
@@ -392,6 +453,15 @@ def cmd_dashboard(a, root, cfg):
     with store(root, write=False) as st:
         tasks = sorted(st["tasks"].values(), key=lambda t: t["id"])
         decisions = sorted(st["decisions"].values(), key=lambda d: d["id"])
+    if a.comparison:
+        decision = next((d for d in decisions if d["id"] == a.comparison), None)
+        if decision is None:
+            raise Refused("결정을 찾지 못했다")
+        return comparison_view(root, decision)
+    for i, decision in enumerate(decisions):
+        content = comparison_content(root, decision)
+        if content is not None:
+            decisions[i] = {**decision, "comparison": {**decision["comparison"], "content": content}}
     script = "uv run --no-project --offline python .claude/hooks/sched.py"
     previews = []
     for t in tasks:
@@ -688,16 +758,34 @@ def settings_warnings(root: Path) -> list:
 
 
 def cmd_recover(a, root, cfg):
-    actions = [f"임시 통합 worktree 제거: {n}" for n in prune_temp(root)]
-    lock = state_dir(root) / "integrate.lock"
-    integrating = lock.exists() and time.time() - lock.stat().st_mtime <= cfg["integration_lock_stale_s"]
+    d = state_dir(root)
+    d.mkdir(parents=True, exist_ok=True)
+    try:
+        with FileLock(d / "integrate.lock", timeout=0, stale=cfg["integration_lock_stale_s"]):
+            return recover_tasks(a, root, cfg)
+    except Busy:
+        return {"actions": [], "warnings": ["통합 잠금이 남아 있어 복구를 건너뛰었다. 통합 종료 뒤 다시 확인한다"]}
+
+
+def recover_tasks(a, root, cfg):
+    attempted = prune_temp(root)
+    base = root / ".claude/worktrees"
+    remaining = {p.name for p in base.glob("_integrate-*")}
+    for field in git(root, "worktree", "list", "--porcelain", "-z").split("\0"):
+        if not field.startswith("worktree "):
+            continue
+        path = Path(field[len("worktree "):])
+        if path.name.startswith("_integrate-") and same_path(str(path.parent), str(base)):
+            remaining.add(path.name)
+    actions = [f"임시 통합 worktree 제거: {n}" for n in attempted if n not in remaining]
+    warnings = [f"임시 통합 worktree 정리 실패: {n}. 잠긴 파일·프로세스 또는 Git 상태를 확인한다" for n in sorted(remaining)]
     with store(root) as st:
         integ = st["integration_branch"]
         for t in st["tasks"].values():
             before = t["state"]
             head_now = branch_head(root, t["branch"]) if t["branch"] else None
             merged = bool(t["head"] and integ and is_ancestor(root, t["head"], integ))
-            if before == "MERGING" and not integrating:
+            if before == "MERGING" and not remaining:
                 if merged:
                     transition(t, "COMPLETED", "복구: 통합 브랜치에 이미 들어 있다", merged_sha=git(root, "rev-parse", integ))
                 else:
@@ -717,7 +805,7 @@ def cmd_recover(a, root, cfg):
                 transition(t, "PENDING", "복구: 세션이 끊겨 조사·설계·미리보기가 중단됐다")
             if t["state"] != before:
                 actions.append(f"{t['id']}: {before} → {t['state']} ({t['reason']})")
-    return {"actions": actions}
+    return {"actions": actions, "warnings": warnings}
 
 
 def checked_out(root: Path) -> dict:
@@ -842,6 +930,40 @@ def split_keyed(items: list, what: str) -> dict:
     return out
 
 
+def attach_comparison(root: Path, decision: dict, filename: str) -> dict:
+    if decision["kind"] != "ui" or not filename:
+        raise Refused("비교 화면은 열린 UI 결정에 --file로 첨부한다")
+    try:
+        src = Path(filename).resolve(strict=True)
+        checkout = Path(git(Path.cwd(), "rev-parse", "--show-toplevel")).resolve()
+        if (checkout not in src.parents or not src.is_file()
+                or src.suffix.lower() not in (".html", ".htm") or not is_preview_source(filename)):
+            raise Refused("프로젝트 안의 HTML 파일만 비교 화면으로 첨부한다")
+        content = src.read_bytes()
+        content.decode("utf-8-sig")  # 두 화면에서 동일한 HTML을 해석한다
+        digest = hashlib.sha256(content).hexdigest()
+        href = f"decision-comparisons/{decision['id']}-{digest}.html"
+        directory = preview_dir(root) / "decision-comparisons"
+        if directory.resolve() != state_dir(root).resolve() / "previews" / "decision-comparisons":
+            raise Refused("관리 폴더 밖에는 비교 화면을 저장하지 않는다")
+        directory.mkdir(parents=True, exist_ok=True)
+        dest = preview_dir(root) / href
+        try:
+            with dest.open("xb") as fh:
+                fh.write(content)
+        except FileExistsError:
+            if dest.resolve() != directory.resolve() / dest.name or not dest.is_file() or dest.read_bytes() != content:
+                raise Refused("이미 등록한 비교 화면 사본이 바뀌었다")
+    except (OSError, RuntimeError, ValueError) as e:
+        raise Refused(f"비교 화면을 첨부하지 못했다: {e}") from e
+    decision["comparison"] = {"href": href}
+    return decision
+
+
+def is_preview_source(filename: str) -> bool:
+    return Path(filename).suffix.lower() in (".html", ".htm")
+
+
 def cmd_decide(a, root, cfg):
     a.id = a.id or a.id_opt
     with store(root) as st:
@@ -893,6 +1015,8 @@ def cmd_decide(a, root, cfg):
             raise Refused(f"결정이 없다: {a.id}")
         if d["state"] != "OPEN":
             raise Refused(f"{a.id}는 OPEN이 아니다({d['state']}). 이미 응답·취소된 결정은 바꾸지 않는다. 새 결정을 연다")
+        if a.action == "attach":
+            return attach_comparison(root, d, a.file)
         if a.action == "comment":
             if a.by in ("away", "manager"):
                 raise Refused("의견은 사용자가 남긴다. manager는 그 의견을 선택지로 넣어 다시 연다(decide add --replaces ID)")
@@ -1133,16 +1257,16 @@ def main() -> int:
     cmd("approve", cmd_approve, ID, (("--version",), {"type": int, "default": 0}), (("--sha",), {"default": ""}), BY)
     cmd("revise", cmd_revise, ID, (("--feedback",), {"required": True}), (("--version",), {"type": int, "default": 0}),
         BY)
-    cmd("dashboard", cmd_dashboard)
+    cmd("dashboard", cmd_dashboard, (("--comparison",), {"default": ""}))
     cmd("snapshot", cmd_snapshot)
-    cmd("decide", cmd_decide, (("action",), {"choices": ["add", "answer", "adopt", "cancel", "comment"]}),
+    cmd("decide", cmd_decide, (("action",), {"choices": ["add", "answer", "adopt", "cancel", "comment", "attach"]}),
         (("id",), {"nargs": "?", "default": ""}), (("--id",), {"dest": "id_opt", "default": ""}),
         (("--title",), {"default": ""}), (("--question",), {"default": ""}), (("--kind",), {"default": "other"}),
         (("--tasks",), {"default": ""}), (("--option",), {"action": "append"}), (("--pros",), {"action": "append"}),
         (("--cons",), {"action": "append"}), (("--recommend",), {"default": ""}), (("--why",), {"default": ""}),
         (("--evidence",), {"default": ""}), (("--choice",), {"default": ""}), (("--note",), {"default": ""}), REASON, BY,
         (("--hold",), {"default": "start", "choices": HOLDS}), (("--ask-user",), {"action": "store_true"}),
-        (("--replaces",), {"default": ""}))
+        (("--replaces",), {"default": ""}), (("--file",), {"default": ""}))
     cmd("pause", cmd_pause, REASON)
     cmd("resume", cmd_resume)
     cmd("decision-policy", cmd_decision_policy, (("policy",), {"choices": DECISION_POLICIES}), REASON)

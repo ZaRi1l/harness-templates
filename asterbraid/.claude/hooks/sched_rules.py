@@ -25,7 +25,7 @@ TRANSITIONS = {
     "DESIGNING": {"PENDING", "READY", "BLOCKED", "CANCELLED"},
     "PREVIEWING": {"AWAITING_APPROVAL", "PENDING", "BLOCKED", "CANCELLED"},
     "AWAITING_APPROVAL": {"READY", "PENDING", "BLOCKED", "CANCELLED"},
-    "READY": {"IMPLEMENTING", "BLOCKED", "CANCELLED"},
+    "READY": {"PENDING", "IMPLEMENTING", "BLOCKED", "CANCELLED"},
     "IMPLEMENTING": {"VERIFYING", "RETRY", "BLOCKED", "CANCELLED"},
     "VERIFYING": {"READY_TO_MERGE", "RETRY", "BLOCKED", "CANCELLED"},
     "READY_TO_MERGE": {"MERGING", "VERIFYING", "RETRY", "BLOCKED", "CANCELLED"},
@@ -424,9 +424,16 @@ def attention(st: dict) -> list:
         if d["state"] == "OPEN" and d.get("comments"):
             out.append({"id": d["id"], "state": "DECISION", "why": f"사용자 의견 있음 {d['id']}: {d['comments'][-1]['note']} "
                                                                    f"→ 선택지로 넣어 다시 연다(decide add --replaces {d['id']}) 또는 대화로 묻는다"})
+        elif d["state"] == "OPEN" and decision_policy(st) == "all" and d.get("recommend"):
+            out.append({"id": d["id"], "state": "DECISION", "why": f"전부 위임: 사용자에게 묻기 전에 `sched decide adopt {d['id']}`"})
         elif d["state"] == "OPEN":
             out.append({"id": d["id"], "state": "DECISION", "why": f"사용자 결정 대기 {d['id']}: {d['title']} "
                                                                    f"(작업 {','.join(d['tasks']) or '없음'})"})
+    for t in st["tasks"].values():
+        for f in t["preview"]["feedback"]:
+            if f.get("followup"):
+                out.append({"id": t["id"], "state": "PREVIEW_FOLLOWUP",
+                            "why": f"미리보기 v{f['on']} 후속 수정 요청(중복 등록 금지): {f['text']}"})
     return out
 
 

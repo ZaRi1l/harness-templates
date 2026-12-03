@@ -47,6 +47,11 @@ const inflight = new Set<string>() // 실행 중인 상태 변경. 같은 버튼
 let pollSince = 0 // 읽기가 걸려 끝나지 않으면 이 시각부터 30초 뒤 다시 허용한다
 let tick = 0
 let timer: { cancel: () => void } | null = null
+type ApprovalBatch = { root: string; first: number; due: number; tasks: Map<string, number> }
+let approvals: ApprovalBatch | null = null
+let approvalTimer: { cancel: () => void } | null = null
+let checkingApprovals = false
+let recheckApprovals = false
 let rateSec: number | null = null // Pane에서 고른 갱신 간격(초). 리로드 뒤에는 $.store에서 다시 읽는다
 const RATE_KEY = 'refreshSeconds'
 const refreshMs = () => (rateSec ?? cfg.refreshMs / 1000) * 1000
@@ -249,9 +254,9 @@ async function onTick($: EngineInterface) {
 }
 
 /** 프로젝트 안의 sched.py만 argv로 실행한다. 사용자 입력은 인수 하나하나로만 들어간다. */
-async function runSched($: EngineInterface, args: string[]): Promise<{ ok: boolean; text: string }> {
+async function runSched($: EngineInterface, args: string[], expectedRoot?: string): Promise<{ ok: boolean; text: string }> {
   const m = await read($, metaA)
-  if (!m.root) return { ok: false, text: m.error ?? '프로젝트를 찾지 못했다' }
+  if (!m.root || (expectedRoot && m.root !== expectedRoot)) return { ok: false, text: m.error ?? '프로젝트가 바뀌었거나 찾지 못했다' }
   const [script, root] = await Promise.all([
     $.fs.stat(`${m.root}/.claude/hooks/sched.py`, { resolve: true }).catch(() => null),
     $.fs.stat(m.root, { resolve: true }).catch(() => null),
@@ -267,6 +272,58 @@ async function runSched($: EngineInterface, args: string[]): Promise<{ ok: boole
   return { ok: r.exitCode === 0, text: C.fit(C.redact(text), 600) }
 }
 
+function clearApprovals() {
+  approvalTimer?.cancel()
+  approvalTimer = null
+  approvals = null
+}
+
+function recordApproval($: EngineInterface, root: string, task: string, version: number, now: number) {
+  if (approvals?.root !== root) approvals = { root, first: now, due: now, tasks: new Map() }
+  approvals.tasks.set(task, version)
+  approvals.due = Math.min(approvals.first + 30_000, now + 15_000)
+  approvalTimer?.cancel()
+  approvalTimer = $.clock.after(Math.max(0, approvals.due - now), () => {
+    approvalTimer = null
+    void tryNotifyApprovals($)
+  })
+}
+
+async function tryNotifyApprovals($: EngineInterface) {
+  const batch = approvals
+  if (!batch || approvalTimer) return
+  if (checkingApprovals) { recheckApprovals = true; return }
+  checkingApprovals = true
+  recheckApprovals = false
+  const dueAtStart = batch.due
+  try {
+    const session = await $.session.info()
+    if (approvals !== batch || approvalTimer) return
+    if (session.agentType !== 'manager' || (await read($, metaA)).root !== batch.root) { clearApprovals(); return }
+    if (session.state?.status !== 'idle') return
+    const rev = batch.due
+    const refreshed = await runSched($, ['snapshot'], batch.root)
+    const meta = await read($, metaA)
+    const parsed = refreshed.ok && meta.root === batch.root && meta.stateDir
+      ? C.parseSnapshot(await $.fs.read(`${meta.stateDir}/dashboard.json`)) : null
+    const latest = await $.session.info()
+    if (approvals !== batch || approvalTimer || batch.due !== rev) return
+    if (latest.state?.status !== 'idle') return
+    clearApprovals()
+    if (!parsed || 'error' in parsed || latest.agentType !== 'manager') return
+    const root = parsed.snap.project.root
+    if (!C.isInside(root, batch.root, caseless()) || !C.isInside(batch.root, root, caseless())) return
+    const ready = parsed.snap.tasks.filter(t => t.pool === 'implement' && t.runnable
+      && batch.tasks.has(t.id) && t.preview.approved === batch.tasks.get(t.id))
+    if (ready.length) await $.prompt.submit({ text: `AsterBraid 미리보기 승인: ${ready.map(t => `${t.id} v${t.preview.approved}`).join(', ')}. sched에서 다음 배정을 확인해 주세요.` })
+  } catch {
+    if (approvals === batch) clearApprovals()
+  } finally {
+    checkingApprovals = false
+    if (approvals && !approvalTimer && (recheckApprovals || approvals !== batch || approvals.due !== dueAtStart)) void tryNotifyApprovals($)
+  }
+}
+
 /** 사용자가 고른 상태 변경 하나. 읽기 전용 설정이면 거부한다. */
 async function act($: EngineInterface, a: C.Action | { kind: 'decisionMode'; mode: DecisionMode }): Promise<string> {
   if (!cfg.allowActions) return '읽기 전용 설정(allowActions=false)이다. manager에게 말하거나 CLI로 실행한다'
@@ -277,8 +334,10 @@ async function act($: EngineInterface, a: C.Action | { kind: 'decisionMode'; mod
   const key = built.args.join('\u0000')
   if (inflight.has(key)) return '같은 요청을 처리하는 중이다'
   inflight.add(key)
+  const root = a.kind === 'approve' ? (await read($, metaA)).root : null
   const r = await runSched($, built.args).finally(() => inflight.delete(key))
   const now = await $.clock.now()
+  if (r.ok && root && a.kind === 'approve' && a.version !== null) recordApproval($, root, a.task, a.version, now)
   const label = `sched ${built.args.slice(0, 3).join(' ')}`
   log(r.ok ? 'info' : 'error', 'mod', 'task' in a ? a.task : null, `${label}: ${r.ok ? '완료' : C.fit(r.text, 120)}`, now)
   await update($, viewA, v => ({
@@ -298,12 +357,37 @@ async function openPreview($: EngineInterface, task: string | null, version: num
   const m = await read($, metaA)
   const target = C.previewTarget(await read($, snapA), task, version)
   if ('error' in target) return target.error
-  const [file, dir] = await Promise.all([
-    $.fs.stat(target.file, { resolve: true }).catch(() => null),
-    $.fs.stat(`${m.stateDir}/previews`, { resolve: true }).catch(() => null),
+  return openManagedHtml($, target.file, `${m.stateDir}/previews`, target.label)
+}
+
+const comparisonHref = (d: Decision): string | undefined => {
+  const href = d.comparison?.href
+  return d.kind === 'ui' && typeof href === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(d.id)
+    && /^decision-comparisons\/[A-Za-z0-9_.-]+-[a-f0-9]{64}\.html$/.test(href)
+    && href.slice('decision-comparisons/'.length, -70) === d.id ? href : undefined
+}
+
+async function openComparison($: EngineInterface, id: string) {
+  const m = await read($, metaA)
+  const d = (await read($, snapA))?.decisions.find(x => x.id === id && x.state === 'OPEN')
+  const href = d && comparisonHref(d)
+  if (!m.stateDir || !href) return '등록된 비교 화면이 없다'
+  const r = await runSched($, ['dashboard', '--comparison', id], m.root ?? undefined)
+  if (!r.ok) return `비교 화면을 열지 못했다: ${r.text}`
+  const base = `${m.stateDir}/previews`
+  return openManagedHtml($, `${base}/comparison-view-${id}.html`, base, '비교 화면', m.stateDir)
+}
+
+async function openManagedHtml($: EngineInterface, target: string, folder: string, label: string, stateDir?: string): Promise<string> {
+  const [file, dir, state] = await Promise.all([
+    $.fs.stat(target, { resolve: true }).catch(() => null),
+    $.fs.stat(folder, { resolve: true }).catch(() => null),
+    stateDir ? $.fs.stat(stateDir, { resolve: true }).catch(() => null) : null,
   ])
-  if (!file?.realPath || !dir?.realPath || !C.isInside(file.realPath, dir.realPath, caseless()) || !C.isPreviewFile(file.realPath)) {
-    return `등록된 미리보기 폴더 밖의 파일이라 열지 않는다: ${target.file}`
+  if (stateDir && (!state?.realPath || !dir?.realPath || dir.isLink || file?.isLink
+    || !C.isInside(dir.realPath, state.realPath, caseless()))) return '관리 폴더 밖의 비교 화면은 열지 않는다'
+  if (!file?.realPath || file.kind !== 'file' || !dir?.realPath || !C.isInside(file.realPath, dir.realPath, caseless()) || !C.isPreviewFile(file.realPath)) {
+    return `등록된 미리보기 폴더 밖의 파일이라 열지 않는다: ${target}`
   }
   const candidates = C.openerArgv(sysname, file.realPath)
   if (!candidates) return `이 환경에서는 브라우저를 열 수 없다. 직접 연다: ${file.realPath}`
@@ -319,7 +403,7 @@ async function openPreview($: EngineInterface, task: string | null, version: num
       why = `${argv[0]} 종료 코드 ${r.exitCode}`
       continue
     }
-    return `기본 브라우저로 열었다(${target.label}): ${file.realPath}`
+    return `기본 브라우저로 열었다(${label}): ${file.realPath}`
   }
   return `브라우저를 열지 못했다(${why}). 직접 연다: ${file.realPath}`
 }
@@ -390,7 +474,19 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  on('session.state', async ($, e, next) => {
+    const result = await next(e)
+    if (e.status === 'idle') void tryNotifyApprovals($)
+    return result
+  })
+
+  on('session.stop', ($, e, next) => {
+    clearApprovals()
+    return next(e)
+  })
+
   on('session.end', async ($, e, next) => {
+    clearApprovals()
     timer?.cancel()
     timer = null
     return next(e)
@@ -682,6 +778,25 @@ export const register: Register = (on, options) => {
       )
     }
 
+    const revisionInput = (id: string, version: number) => (
+      <Box flexDirection="column">
+        {can && Input && (view.pendingRevise?.task !== id || view.pendingRevise.version !== version) && (
+          <Input key={`fb-${id}`} label={`v${version} 수정 요청`} placeholder="무엇을 바꿀지 쓰고 Enter"
+            onSubmit={text => text.trim() ? setView($, x => ({ ...x, pendingRevise: { task: id, version, text: text.trim() } })) : undefined} />
+        )}
+        {can && view.pendingRevise?.task === id && view.pendingRevise.version === version && (
+          <Box columnGap={1} flexWrap="wrap">
+            {line([{ text: `수정 요청으로 보낼까? "${C.fit(view.pendingRevise.text, 40)}" `, tone: 'warn' }])}
+            <Button key={`fb-send-${id}`} label="수정 요청 보내기" onPress={() => {
+              const pr = view.pendingRevise
+              return setView($, x => ({ ...x, pendingRevise: null })).then(() => pr ? act($, { kind: 'revise', task: id, version, feedback: pr.text }) : undefined)
+            }} />
+            <Button key={`fb-cancel-${id}`} label="취소" onPress={() => setView($, x => ({ ...x, pendingRevise: null }))} />
+          </Box>
+        )}
+      </Box>
+    )
+
     const decisions = () => {
       const waiting = C.awaiting(snap)
       const open = C.openDecisions(snap)
@@ -692,6 +807,7 @@ export const register: Register = (on, options) => {
             ...(d.hold === 'merge' ? [{ text: ' · 통합만 대기(구현은 진행)', tone: 'info' as C.Tone }] : []),
             ...(d.ask_user ? [{ text: ' · 직접 정함', tone: 'warn' as C.Tone }] : [])])}
           <Text {...plainP} wrap="wrap">{d.question}</Text>
+          {comparisonHref(d) && <Button key={`comparison-${d.id}`} label="비교 화면 열기" onPress={() => openComparison($, d.id).then(say)} />}
           {d.options.map(o => (
             <Box key={`opt-${d.id}-${o.key}`} flexDirection="column">
               {wline([{ text: `  ${o.key}${o.key === d.recommend ? ' ★추천' : ''} `, bold: true, tone: o.key === d.recommend ? 'ok' : 'plain' }, { text: o.label }])}
@@ -761,24 +877,7 @@ export const register: Register = (on, options) => {
                   <Button key={`open-${t.id}`} label={`열기 v${v.n}`} onPress={() => openPreview($, t.id, v.n).then(text => setView($, x => ({ ...x, lastAction: `ℹ ${C.fit(text, 100)}` })))} />
                   {can && <Button key={`ok-${t.id}`} label={`승인 v${v.n}`} variant="primary" onPress={() => act($, { kind: 'approve', task: t.id, version: v.n })} />}
                 </Box>
-                {can && Input && view.pendingRevise?.task !== t.id && (
-                  <Input
-                    key={`fb-${t.id}`}
-                    label={`v${v.n} 수정 요청 (승인은 위 [승인] 버튼)`}
-                    placeholder="무엇을 바꿀지 쓰고 Enter"
-                    onSubmit={text => (text.trim() ? setView($, x => ({ ...x, pendingRevise: { task: t.id, version: v.n, text: text.trim() } })) : undefined)}
-                  />
-                )}
-                {can && view.pendingRevise?.task === t.id && (
-                  <Box columnGap={1} flexWrap="wrap">
-                    {line([{ text: `수정 요청으로 보낼까? "${C.fit(view.pendingRevise.text, 40)}" `, tone: 'warn' }])}
-                    <Button key={`fb-send-${t.id}`} label="수정 요청 보내기" onPress={() => {
-                      const pr = view.pendingRevise
-                      return setView($, x => ({ ...x, pendingRevise: null })).then(() => (pr ? act($, { kind: 'revise', task: t.id, version: pr.version, feedback: pr.text }) : undefined))
-                    }} />
-                    <Button key={`fb-cancel-${t.id}`} label="취소" onPress={() => setView($, x => ({ ...x, pendingRevise: null }))} />
-                  </Box>
-                )}
+                {revisionInput(t.id, v.n)}
               </Box>
             )
           })}
@@ -790,6 +889,7 @@ export const register: Register = (on, options) => {
           )}
           {(view.showAllAway ? C.pendingAway(snap) : C.pendingAway(snap).slice(-C.AWAY_SHOWN)).map(x => {
             const open = view.expanded === `away:${x.key}`
+            const target = x.kind === 'preview' && x.version ? snap?.tasks.find(t => t.id === x.key && C.canReviseAutoPreview(t, x.version!)) : undefined
             return (
               <Box key={`aw-${x.key}`} flexDirection="column" marginBottom={1}>
                 {lines(C.awayLines(snap, x, W, open))}
@@ -797,8 +897,10 @@ export const register: Register = (on, options) => {
                   {can && <Button key={`keep-${x.key}`} label="이대로 둠" onPress={() => act($, { kind: 'awayReview', key: x.key, redo: false })} />}
                   {can && x.kind === 'decision' && <Button key={`redo-${x.key}`} label="다시 정하기" onPress={() => act($, { kind: 'awayReview', key: x.key, redo: true })} />}
                   {x.kind === 'decision' && <Button key={`more-${x.key}`} label={open ? '접기' : '자세히'} onPress={() => setView($, v => ({ ...v, expanded: open ? null : `away:${x.key}` }))} />}
+                  {can && target && <Button key={`revise-aw-${x.key}`} label="수정 요청" onPress={() => setView($, v => ({ ...v, expanded: open ? null : `away:${x.key}`, pendingRevise: null }))} />}
                   {x.kind === 'preview' && x.version && <Button key={`open-aw-${x.key}`} label={`열기 v${x.version}`} onPress={() => openPreview($, x.key, x.version ?? null).then(say)} />}
                 </Box>
+                {open && target && x.version && revisionInput(x.key, x.version)}
               </Box>
             )
           })}

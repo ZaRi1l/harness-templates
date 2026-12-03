@@ -680,6 +680,93 @@ test('승인·결정 탭: 자리 비운 동안 정한 것을 이대로 두거나
   await ui.unmount()
 })
 
+test('자동 승인 미리보기는 전부 위임 상태에서도 수정 요청을 보낸다', async ($, on) => {
+  const original = SNAP.tasks.find(t => t.id === 'UI')!
+  const approved = { ...original, state: 'READY' as const, preview: { ...original.preview, approved: 2 } }
+  const calls = engine(on, { ...SNAP, decision_policy: 'all', tasks: [approved], away_log: [{ at: '', kind: 'preview', key: 'UI', text: 'v2 자동 승인', version: 2, reviewed: null }] })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-decisions' })
+  expect(await ui.find({ type: 'Button', key: 'revise-aw-UI' })).toBeDefined()
+  await ui.press({ key: 'revise-aw-UI' })
+  await ui.input({ key: 'fb-UI', text: '제목을 크게' })
+  await ui.press({ key: 'fb-send-UI' })
+  expect(calls.argv.find(a => a.includes('revise'))?.slice(-7)).toEqual(['revise', 'UI', '--version', '2', '--feedback=제목을 크게', '--by', 'tui'])
+  await ui.unmount()
+})
+
+test('승인은 즉시 기록하고 manager에게는 15초 뒤 한 번 알린다', async ($, on) => {
+  const calls = engine(on)
+  const messages: string[] = []
+  on('session.info', () => ({ value: { agentType: 'manager', state: { status: 'idle' } } as never }))
+  on('prompt.submit', (_, e) => { messages.push(e.text); return { text: e.text } })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-decisions' })
+  await ui.press({ key: 'ok-UI' })
+  expect(calls.argv.some(a => a.includes('approve'))).toBe(true)
+  calls.live.snap = { ...SNAP, tasks: SNAP.tasks.map(t => t.id === 'UI' ? { ...t, state: 'READY', runnable: true, pool: 'implement', preview: { ...t.preview, approved: 2 } } : t) }
+  calls.live.mtime++
+  await calls.clock.advance(14_999)
+  expect(messages).toEqual([])
+  await calls.clock.advance(1)
+  expect(messages.length).toBe(1)
+  expect(messages[0]).toContain('UI v2')
+  await ui.unmount()
+})
+
+test('바쁜 manager는 승인 묶음 마감 뒤 idle에서만 한 번 알린다', async ($, on) => {
+  const original = SNAP.tasks.find(t => t.id === 'UI')!
+  const tasks = ['UI', 'UI2', 'UI3', 'UI4'].map(id => ({ ...original, id }))
+  const calls = engine(on, { ...SNAP, tasks })
+  const messages: string[] = []
+  let status: 'busy' | 'waiting' | 'idle' = 'busy'
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('session.info', () => ({ value: { agentType: 'manager', state: { status } } as never }))
+  on('prompt.submit', (_, e) => { messages.push(e.text); return { text: e.text } })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-decisions' })
+  for (const [i, elapsed] of [0, 10_000, 10_000, 9_000].entries()) {
+    await calls.clock.advance(elapsed)
+    await ui.press({ key: `ok-${tasks[i]!.id}` })
+  }
+  calls.live.snap = { ...SNAP, tasks: tasks.map(t => task({ ...t, state: 'READY', pool: 'implement', runnable: t.id !== 'UI4', preview: { ...t.preview, approved: 2 } })) }
+  calls.live.mtime++
+  status = 'waiting'
+  await calls.clock.advance(1_000)
+  expect(messages.length).toBe(0)
+  status = 'idle'
+  await $.session.state({ status })
+  await calls.clock.advance(0)
+  expect(messages.length).toBe(1)
+  expect(messages[0]).toContain('UI v2, UI2 v2, UI3 v2')
+  expect(messages[0]).not.toContain('UI4')
+  await calls.clock.advance(15_000)
+  expect(messages.length).toBe(1)
+  await ui.unmount()
+})
+
+test('등록한 UI 결정에만 비교 화면 버튼을 보이고 선택 없이 연다', async ($, on) => {
+  const comparison = { href: `decision-comparisons/D-UI-${SHA1}.html` }
+  const d = SNAP.decisions[0]!
+  const calls = engine(on, { ...SNAP, decisions: [
+    { ...d, id: 'D-UI', kind: 'ui', comparison },
+    { ...d, id: 'D-PLAIN', kind: 'ui', question: 'compare.html' },
+    { ...d, id: 'D-DATA', kind: 'data', comparison },
+  ] as Snapshot['decisions'] })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-decisions' })
+  expect(await ui.find({ type: 'Button', key: 'comparison-D-UI' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'comparison-D-PLAIN' })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: 'comparison-D-DATA' })).toBeUndefined()
+  await ui.press({ key: 'comparison-D-UI' })
+  expect(calls.argv.some(a => slash(a)?.includes(`${STATE}/previews/comparison-view-D-UI.html`))).toBe(true)
+  expect(calls.argv.some(a => a.includes('approve') || a.includes('answer'))).toBe(false)
+  await ui.unmount()
+})
+
 test('미리보기 수정 요청은 한 번 더 확인한 뒤에만 보낸다(승인 대신 잘못 쓰는 일)', async ($, on) => {
   const calls = engine(on)
   await start($)

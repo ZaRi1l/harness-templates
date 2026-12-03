@@ -415,6 +415,58 @@ class TestCleanupDryRun(ModsCase):
         self.assertEqual(self.repo.git("branch", "--list", "task-A*"), "")
         self.assertTrue(self.state("A")["cleaned"])
 
+class TestApprovalRecovery(ModsCase):
+    def test_revise_auto_approval_in_any_mode(self):
+        for mode in ("all", "away", "direct"):
+            tid = mode.upper()
+            self.preview_ready(tid)
+            self.ok("decision-policy", "all")
+            self.ok("approve", tid, "--by", "manager")
+            self.ok("decision-policy", mode)
+            result = self.ok("revise", tid, "--version", "1", "--feedback", "larger heading")
+            self.assertEqual(result["state"], "PENDING")
+            self.assertIsNone(result["preview"]["approved"])
+            self.assertEqual(len(result["preview"]["versions"]), 1)
+            self.assertFalse(any(e["key"] == tid and e["reviewed"] is None for e in self.snapshot()["away_log"]))
+
+    def test_revision_after_start_preserves_state_and_surfaces_followup(self):
+        self.preview_ready()
+        self.ok("decision-policy", "all")
+        self.ok("approve", "UI", "--by", "manager")
+        self.ok("start", "UI", "--pool", "implement", "--agent", "impl")
+        result = self.ok("revise", "UI", "--version", "1", "--feedback", "larger heading")
+        self.assertEqual(result["state"], "IMPLEMENTING")
+        self.assertEqual(result["preview"]["approved"], 1)
+        self.assertIn("larger heading", str(self.ok("next", "--pool", "implement")["attention"]))
+
+    def test_all_attention_tells_manager_to_adopt_before_asking(self):
+        self.ok("decision-policy", "all")
+        self.ok("decide", "add", "D-1", "--kind", "ui", "--option", "A: a", "--option", "B: b",
+                "--pros", "A: p", "--cons", "B: c", "--recommend", "A", "--why", "simple", "--ask-user")
+        self.assertIn("decide adopt D-1", str(self.ok("next", "--pool", "implement")["attention"]))
+
+    def test_recover_does_not_remove_worktree_under_integration_lock(self):
+        root = self.repo.path
+        wt = root / ".claude/worktrees/_integrate-A-123"
+        self.repo.git("worktree", "add", "--detach", str(wt), "integration")
+        lock = root / ".git/claude-auto/integrate.lock"
+        lock.write_text(f"{os.getpid()} live", encoding="utf-8")
+        os.utime(str(lock), (1, 1))  # mtime alone does not prove the owner exited
+        result = self.ok("recover")
+        self.assertTrue(wt.is_dir())
+        self.assertTrue(result["warnings"])
+
+    def test_recover_reports_locked_registration_even_without_directory(self):
+        root = self.repo.path
+        wt = root / ".claude/worktrees/_integrate-A-123"
+        self.repo.git("worktree", "add", "--detach", str(wt), "integration")
+        self.repo.git("worktree", "lock", str(wt))
+        wt.rename(self.tmp / "moved-test-worktree")
+        result = self.ok("recover")
+        self.assertEqual(result["actions"], [])
+        self.assertIn(wt.name, " ".join(result["warnings"]))
+
+
 class TestAwayMode(ModsCase):
     """4-5: 밤새 맡길 때 사용자가 미리 위임한 범위(화면·방향 결정, 원하면 미리보기)만 추천안으로 정한다."""
 
@@ -628,6 +680,57 @@ class TestTaskTiming(ModsCase):
         self.ok("fail", "A", "--reason", "다시")
         self.ok("start", "A", "--pool", "implement", "--agent", "i")
         self.assertEqual(self.task(self.snapshot(), "A")["started"], first)
+
+
+class TestDecisionComparison(ModsCase):
+    def decision(self, did, kind):
+        return self.ok("decide", "add", did, "--kind", kind, "--option", "A: first", "--option", "B: second",
+                       "--pros", "A: simple", "--cons", "B: slower")
+
+    def test_attach_to_open_ui_decision_without_approving(self):
+        self.decision("D-1", "ui")
+        self.repo.write("compare.html", "<h1>A or B</h1>")
+        d = self.ok("decide", "attach", "D-1", "--file", "compare.html")
+        self.assertEqual((d["state"], d["choice"]), ("OPEN", None))
+        href = d["comparison"]["href"]
+        self.assertTrue(href.startswith("decision-comparisons/"))
+        self.assertEqual(self.snapshot()["decisions"][0]["comparison"]["href"], href)
+        dashboard = Path(self.ok("dashboard")["dashboard"])
+        self.assertEqual((dashboard.parent / href).read_text(encoding="utf-8"), "<h1>A or B</h1>")
+        def embedded():
+            page = dashboard.read_text(encoding="utf-8")
+            data = page.split('id="auto-data" type="application/json">', 1)[1].split('</script>', 1)[0]
+            return json.loads(data)["decisions"][0]["comparison"]
+
+        self.assertEqual(embedded(), {"href": href, "content": "<h1>A or B</h1>"})
+        viewer = Path(self.ok("dashboard", "--comparison", "D-1")["dashboard"])
+        self.assertEqual(viewer.name, "comparison-view-D-1.html")
+        self.assertIn('sandbox="allow-scripts"', viewer.read_text(encoding="utf-8"))
+        self.assertIn('srcdoc="&lt;h1&gt;A or B&lt;/h1&gt;"', viewer.read_text(encoding="utf-8"))
+        (dashboard.parent / href).write_text("changed", encoding="utf-8")
+        self.refused("dashboard", "--comparison", "D-1")
+        self.ok("dashboard")
+        self.assertNotIn("content", embedded())
+
+    def test_attach_from_linked_worktree(self):
+        self.decision("D-1", "ui")
+        wt = self.tmp / "comparison-worktree"
+        self.repo.git("worktree", "add", "--detach", str(wt), "integration")
+        (wt / "compare.html").write_text("<h1>Comparison</h1>", encoding="utf-8")
+        d = self.ok("decide", "attach", "D-1", "--file", "compare.html", cwd=wt)
+        self.assertEqual(self.snapshot()["decisions"][0]["comparison"], d["comparison"])
+
+    def test_attach_refuses_non_ui_non_html_and_outside_project(self):
+        self.decision("D-1", "ui")
+        self.decision("D-2", "data")
+        self.repo.write("compare.html", "<h1>A or B</h1>")
+        self.repo.write("compare.txt", "A or B")
+        outside = self.tmp / "outside.html"
+        outside.write_text("<p>outside</p>", encoding="utf-8")
+        self.refused("decide", "attach", "D-2", "--file", "compare.html")
+        self.refused("decide", "attach", "D-1", "--file", "compare.txt")
+        self.refused("decide", "attach", "D-1", "--file", str(outside))
+        self.assertTrue(all("comparison" not in d for d in self.snapshot()["decisions"]))
 
 
 class TestPreviewContract(ModsCase):

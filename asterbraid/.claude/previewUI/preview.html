@@ -115,6 +115,16 @@
     const sec = el('section', { class: d.state === 'OPEN' ? 'wait' : '', find: `${d.id} ${d.title} ${d.tasks.join(' ')}` },
       el('h3', {}, `${d.id} · ${d.title}`, el('span', { class: 's' }, d.state)),
       el('p', {}, d.question, el('span', { class: 'muted' }, ` — 작업 ${d.tasks.join(', ') || '-'}`)))
+    const comparison = d.comparison?.content
+    if (d.kind === 'ui' && typeof comparison === 'string') {
+      const detail = el('details', {}, el('summary', {}, '비교 화면 열기'))
+      detail.addEventListener('toggle', () => {
+        if (detail.open && !detail.querySelector('iframe')) {
+          detail.append(el('iframe', { sandbox: 'allow-scripts', srcdoc: comparison, title: `${d.id} 비교 화면`, referrerpolicy: 'no-referrer' }))
+        }
+      })
+      sec.append(detail)
+    }
     const ul = el('ul')
     for (const o of d.options) {
       ul.append(el('li', {}, el('b', {}, o.key), ` ${o.label}`, o.pros ? ` · 장점: ${o.pros}` : null,

@@ -402,6 +402,9 @@ export const parseCommand = (args: string): Action => {
   return { kind: 'error', message: `모르는 명령: ${head}. /asterbraid help` }
 }
 
+export const canReviseAutoPreview = (t: SnapTask, version: number) =>
+  t.state !== 'CANCELLED' && t.preview.approved === version && t.preview.versions[t.preview.versions.length - 1]?.n === version
+
 /**
  * 상태를 바꾸는 행동을 sched.py 인수로 바꾼다. 스냅샷에서 대상과 버전·해시를 확인하고, 없는 대상은 거부한다.
  * 실제 규칙(상태 전이, 이미 응답한 결정 등)은 sched.py가 다시 검사한다.
@@ -413,7 +416,8 @@ export const schedArgs = (a: Action, snap: Snapshot | null): { args: string[] } 
     case 'revise': {
       const t = task(a.task)
       if (!t) return { error: `스냅샷에 작업이 없다: ${a.task}` }
-      if (t.state !== 'AWAITING_APPROVAL') return { error: `${a.task}는 승인 대기가 아니다(${t.state})` }
+      if (t.state !== 'AWAITING_APPROVAL' && !(a.kind === 'revise' && a.version !== null && canReviseAutoPreview(t, a.version)
+        && snap?.away_log?.some(x => x.kind === 'preview' && x.key === t.id && x.version === a.version))) return { error: `${a.task}는 승인 대기가 아니다(${t.state})` }
       const v = t.preview.versions.find(x => x.n === a.version)
       if (!v) return { error: `${a.task} v${a.version}이 없다. 있는 버전: ${t.preview.versions.map(x => `v${x.n}`).join(', ')}` }
       const latest = t.preview.versions[t.preview.versions.length - 1]
