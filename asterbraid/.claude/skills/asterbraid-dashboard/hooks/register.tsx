@@ -320,7 +320,16 @@ async function tryNotifyApprovals($: EngineInterface) {
     if (approvals === batch) clearApprovals()
   } finally {
     checkingApprovals = false
-    if (approvals && !approvalTimer && (recheckApprovals || approvals !== batch || approvals.due !== dueAtStart)) void tryNotifyApprovals($)
+    if (approvals && !approvalTimer) {
+      if (recheckApprovals || approvals !== batch || approvals.due !== dueAtStart) void tryNotifyApprovals($)
+      else {
+        // session.state는 Claude Code 2.1.331의 Hook 이벤트가 아니다. 대기 중인 승인만 다시 확인한다.
+        approvalTimer = $.clock.after(2_000, () => {
+          approvalTimer = null
+          void tryNotifyApprovals($)
+        })
+      }
+    }
   }
 }
 
@@ -472,12 +481,6 @@ export const register: Register = (on, options) => {
     if (cfg.openOnStart && e.isInteractive) void openPane($).catch(() => undefined)
     await showStatus($)
     return next(e)
-  })
-
-  on('session.state', async ($, e, next) => {
-    const result = await next(e)
-    if (e.status === 'idle') void tryNotifyApprovals($)
-    return result
   })
 
   on('session.stop', ($, e, next) => {

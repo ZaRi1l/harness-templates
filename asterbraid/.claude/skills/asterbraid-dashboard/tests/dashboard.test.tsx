@@ -721,7 +721,6 @@ test('바쁜 manager는 승인 묶음 마감 뒤 idle에서만 한 번 알린다
   const calls = engine(on, { ...SNAP, tasks })
   const messages: string[] = []
   let status: 'busy' | 'waiting' | 'idle' = 'busy'
-  on('session.state', (_, e) => ({ status: e.status }))
   on('session.info', () => ({ value: { agentType: 'manager', state: { status } } as never }))
   on('prompt.submit', (_, e) => { messages.push(e.text); return { text: e.text } })
   await start($)
@@ -736,9 +735,10 @@ test('바쁜 manager는 승인 묶음 마감 뒤 idle에서만 한 번 알린다
   status = 'waiting'
   await calls.clock.advance(1_000)
   expect(messages.length).toBe(0)
+  await calls.clock.advance(2_000) // 권한 대기 중에는 재확인해도 알리지 않는다
+  expect(messages.length).toBe(0)
   status = 'idle'
-  await $.session.state({ status })
-  await calls.clock.advance(0)
+  await calls.clock.advance(2_000) // 지원되는 clock/info API로 idle을 확인한다
   expect(messages.length).toBe(1)
   expect(messages[0]).toContain('UI v2, UI2 v2, UI3 v2')
   expect(messages[0]).not.toContain('UI4')
