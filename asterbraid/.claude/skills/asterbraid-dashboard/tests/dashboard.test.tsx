@@ -1233,3 +1233,44 @@ test('모델 탭: 프리셋 저장 후 새 spawn에 적용하고 실행 모델 �
   expect((await spawn($, '검증', 'verifier', 'model-next-ver')).model).toBe('opus')
   await ui.unmount()
 })
+
+test('에이전트 트리: 실제 보고 모델을 우선하고, 폭에 맞춰 축약하며 오래된 기록은 미확인', async () => {
+  const snap = { ...SNAP, tasks: [task({ id: 'A', state: 'IMPLEMENTING' })] }
+  const agents = [
+    run({ agentId: 'i', role: 'implementer', task: 'A', pool: 'implement', model: 'claude-haiku-5-5', requestedModel: 'opus', tools: 34, tokens: 53_000, lastTool: 'Bash' }),
+    run({ agentId: 'v', role: 'verifier', task: 'A', pool: 'verify', model: 'sonnet', status: 'completed' }),
+    run({ agentId: 'a', role: 'architect', task: 'A', pool: 'design', requestedModel: 'fable' }),
+    run({ agentId: 'old', role: 'designer', task: 'A', pool: 'preview' }),
+  ]
+  const rows = (w: number) => C.agentLines(snap, agents, 600_000, null, true, w)
+  const joined = (w: number) => rows(w).map(l => l.map(s => s.text).join('')).join('\n')
+  expect(joined(100)).toContain('[Haiku]')
+  expect(joined(100)).toContain('[Sonnet]')
+  expect(joined(100)).toContain('[~Fable]')
+  expect(joined(100)).toContain('[미확인]')
+  expect(joined(100)).toContain('Bash')
+  expect(joined(72)).toContain('[HAI]')
+  expect(joined(72)).toContain('[SON]')
+  expect(joined(72)).toContain('[~FAB]')
+  expect(joined(72)).toContain('[?]')
+  expect(joined(72)).toContain('53k')
+  for (const w of [24, 30, 48, 72, 90, 100, 160]) {
+    expect(rows(w).every(l => C.lineWidth(l) <= w)).toBe(true)
+    expect(joined(w)).toContain(w >= 90 ? '[Haiku]' : '[HAI]')
+  }
+  expect(C.agentModelLabel(run({ model: 'opus' }), false)).toBe('[OPU]')
+  expect(C.agentModelLabel(run({ model: 'fable' }), true)).toBe('[Fable]')
+  expect(C.agentModelLabel(run({ model: 'other-provider-model' }), false)).toBe('[ot…]')
+})
+
+test('에이전트 탭: 모델 프리셋으로 시작한 에이전트의 실제 모델을 표시', async ($, on) => {
+  engine(on)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-models' })
+  await ui.press({ key: 'model-preset-economy' })
+  await spawn($, '[auto-task id=API pool=implement attempt=1]\n구현', 'implementer', 'model-agent-tab')
+  await ui.press({ key: 'tab-agents' })
+  expect(await ui.find({ type: 'Text', text: /\[HAI\]/ })).toBeDefined()
+  await ui.unmount()
+})
