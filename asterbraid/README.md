@@ -398,3 +398,5 @@ python .claude/hooks/finalize.py --target main --apply   # 사용자 승인 하�
 ## 서브에이전트 모델 설정
 
 관제 Pane의 9번 모델 탭 또는 `/asterbraid models`에서 절약·균형·고성능·기존 기본값 복원 및 역할별 모델을 선택한다. 설정은 프로젝트 경로별 Mod 영구 저장소에 남고 새로운 서브에이전트 실행부터 적용된다. 실행 중이거나 재개되는 에이전트는 바꾸지 않는다. Architect는 Fable 고정, Implementer와 Verifier는 서로 다른 별칭만 허용한다. 기존 기본값은 Opus/Sonnet/Fable/Sonnet/Sonnet/Haiku(구현/검증/설계/조사/디자인/Explore)이며 Mod가 활성화된 동안 Manager의 저위험 모델 지정보다 우선한다. Manager 모델은 Claude Code `/model`에서 바꾼다. 표시되는 실행 모델은 Claude Code가 보고한 값이며 OmniRoute 뒤의 실제 모델이나 비용을 보장하지 않는다. Effort와 사용자 지정 모델 ID는 변경하지 않는다.
+
+에이전트 탭(3번)에서도 역할 옆에 Claude Code가 보고한 모델을 표시한다. 넓으면 전체 모델명, 좁으면 HAI/SON/OPU/FAB로 축약한다. 요청만 관측된 경우 `~`, 기존 미확인 기록은 `?`로 구분한다. 단계 칸의 여유를 줄여 기존 시간·도구 수·토큰 수를 가능한 유지한다.
