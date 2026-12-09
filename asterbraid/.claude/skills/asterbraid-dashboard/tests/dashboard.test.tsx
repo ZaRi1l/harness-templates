@@ -216,6 +216,7 @@ const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boole
   on('ui.status', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
   const mem = new Map<string, unknown>() // $.store 흉내(세션 너머 값)
+  let agentPolicy = M.preset('default')
   let made = false // noSnapshotYet: sched snapshot을 부르기 전에는 상태·스냅샷 파일이 없다
   on('store.get', (_, e) => ({ value: mem.get(e.key) }))
   on('store.set', (_, e) => {
@@ -227,6 +228,12 @@ const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boole
     if (e.argv.includes('snapshot')) made = true
     if (opts.gitFails && e.argv[0] === 'git') throw new Error('spawn git ENOENT')
     if (opts.noPathExplorer && e.argv[0] === 'explorer.exe') throw new Error('spawn explorer.exe ENOENT')
+    const idx = e.argv.findIndex(v => v.endsWith('model_config.py'))
+    if (idx >= 0) {
+      const [cmd, role, model] = e.argv.slice(idx + 1)
+      if (cmd === 'preset' && M.isPreset(role)) agentPolicy = M.preset(role)
+      if (cmd === 'set' && M.isRole(role) && M.isModel(model)) agentPolicy = M.change(agentPolicy, role, model)
+    }
     const out = e.argv[0] === 'git' ? `${ROOT}/.git\n` : '{}'
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -236,9 +243,16 @@ const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boole
     const kind = e.path.endsWith('.py') || e.path.endsWith('.json') || e.path.endsWith('.html') ? 'file' : 'dir'
     return { value: { kind, size: 1, mtimeMs: calls.live.mtime, isLink: false, ...(e.resolve ? { realPath: e.path } : {}) } }
   })
-  on('fs.read', (_, e) => ({ value: e.path.endsWith('.md') ? '# 설계\n계약 본문' : typeof calls.live.snap === 'string' ? calls.live.snap : JSON.stringify(calls.live.snap) }))
+  on('fs.read', (_, e) => {
+    const role = M.ROLES.find(r => e.path.endsWith('/agents/' + M.fileName(r)))
+    return { value: role ? `---\nname: ${role}\nmodel: ${agentPolicy.models[role]}\n---\nPrompt\n` : e.path.endsWith('.md') ? '# 설계\n계약 본문' : typeof calls.live.snap === 'string' ? calls.live.snap : JSON.stringify(calls.live.snap) }
+  })
   let spawned = 0
-  on('agent.spawn', (_, e) => (opts.teammateOnly ? { model: e.model ?? 'sonnet', teammateId: `mate-${++spawned}@team` } : { model: e.model ?? 'sonnet', agentId: `ag-${++spawned}` }))
+  on('agent.spawn', (_, e) => {
+    const role = e.subagentType === 'asterbraid-explore' ? 'Explore' : e.subagentType
+    const model = e.model ?? (M.isRole(role) ? agentPolicy.models[role] : 'sonnet')
+    return opts.teammateOnly ? { model, teammateId: `mate-${++spawned}@team` } : { model, agentId: `ag-${++spawned}` }
+  })
   on('turn.complete', (_, e) => ({ text: e.answer }))
   return calls
 }
@@ -1216,12 +1230,13 @@ test('모델 프리셋과 개별 변경: Architect 고정, 구현·검증 분리
   expect(M.requested(M.preset('economy'), 'general-purpose')).toBe(undefined)
 })
 
-test('모델 탭: 프리셋 저장 후 새 spawn에 적용하고 실행 모델 표시', async ($, on) => {
-  engine(on)
+test('모델 탭: Python 파일 변경 명령과 새 spawn 실행 모델 표시', async ($, on) => {
+  const calls = engine(on)
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'tab-models' })
   await ui.press({ key: 'model-preset-economy' })
+  expect(calls.argv.some(a => a.some(x => x.endsWith('model_config.py')) && a.slice(-2).join(' ') === 'preset economy')).toBe(true)
   const imp = await spawn($, '구현', 'implementer', 'model-impl')
   const ver = await spawn($, '검증', 'verifier', 'model-ver')
   const arch = await spawn($, '설계', 'architect', 'model-arch')
@@ -1231,6 +1246,9 @@ test('모델 탭: 프리셋 저장 후 새 spawn에 적용하고 실행 모델 �
   await ui.press({ key: 'model-preset-balanced' })
   expect((await spawn($, '구현', 'implementer', 'model-next')).model).toBe('sonnet')
   expect((await spawn($, '검증', 'verifier', 'model-next-ver')).model).toBe('opus')
+  await ui.select({ key: 'model-researcher', value: 'haiku' })
+  expect(calls.argv.some(a => a.slice(-3).join(' ') === 'set researcher haiku')).toBe(true)
+  expect((await spawn($, '탐색', 'asterbraid-explore', 'model-explore')).model).toBe('haiku')
   await ui.unmount()
 })
 
