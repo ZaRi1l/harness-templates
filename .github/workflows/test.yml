@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
 
+# 같은 workflow·ref의 이전 실행은 취소하고 최신 커밋만 검증한다.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   hooks:
     strategy:
