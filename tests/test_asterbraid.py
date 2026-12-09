@@ -1714,9 +1714,6 @@ class TestCommonCode(ModsCase):
                          (root / "autonomous-parallel-dev/.claude/hooks/verify.py").read_bytes())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class TestModelFileConfig(unittest.TestCase):
     TEMPLATE = TestInstaller.TEMPLATE
     setUp = TestInstaller.setUp
@@ -1743,7 +1740,22 @@ class TestModelFileConfig(unittest.TestCase):
         self.assertEqual(imp.read_bytes(), before.replace(b"model: opus", b"model: haiku", 1))
         self.assertEqual(git("status", "--porcelain"), "")
         self.assertEqual(model("set", "verifier", "haiku").returncode, 2)
-        self.assertEqual(model("set", "architect", "opus").returncode, 2)
+        self.assertEqual(model("set", "architect", "opus").returncode, 0)
+        architect = self.target / ".claude/agents/architect.md"
+        self.assertIn(b"model: opus", architect.read_bytes())
+        current = json.loads(model("status").stdout)
+        desired = dict(current, implementer="sonnet", verifier="haiku", architect="sonnet")
+        result = model("apply", json.dumps(desired), "--expected", json.dumps(current))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), desired)
+        self.assertEqual(json.loads(model("status").stdout), desired)
+        self.assertEqual(model("apply", json.dumps(current), "--expected", json.dumps(current)).returncode, 2)
+        self.assertEqual(model("apply", json.dumps(dict(desired, verifier="sonnet"))).returncode, 2)
+        self.assertEqual(json.loads(model("status").stdout), desired)
+        self.assertEqual(git("status", "--porcelain"), "")
+        self.assertEqual(model("set", "implementer", "opus").returncode, 0)
+        self.assertEqual(model("set", "verifier", "sonnet").returncode, 0)
+        self.assertEqual(model("set", "implementer", "haiku").returncode, 0)
         self.assertEqual(model("set", "researcher", "opus").returncode, 0)
         self.ok("check", str(self.target), template=tpl)
         with (tpl / ".claude/agents/implementer.md").open("a", encoding="utf-8") as out:
@@ -1751,8 +1763,13 @@ class TestModelFileConfig(unittest.TestCase):
         self.ok("update", str(self.target), "--yes", template=tpl)
         self.assertIn(b"model: haiku", imp.read_bytes())
         self.assertTrue(imp.read_text(encoding="utf-8").endswith("New prompt\n"))
+        self.assertIn(b"model: sonnet", architect.read_bytes())
         self.ok("check", str(self.target), template=tpl)
         git("add", "-f", ".claude/agents/implementer.md")
         snapshot = imp.read_bytes()
         self.assertEqual(model("preset", "balanced").returncode, 2)
         self.assertEqual(imp.read_bytes(), snapshot)
+
+
+if __name__ == "__main__":
+    unittest.main()

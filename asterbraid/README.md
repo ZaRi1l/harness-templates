@@ -397,13 +397,13 @@ python .claude/hooks/finalize.py --target main --apply   # 사용자 승인 하�
 
 ## 서브에이전트 모델 설정
 
-관제 Pane의 9번 모델 탭 또는 `/asterbraid models`에서 절약·균형·고성능·기존 기본값 복원 및 역할별 모델을 선택한다. 설정은 Python `.claude/hooks/model_config.py`가 `.claude/agents/*.md`의 YAML `model` 항목만 수정해 저장한다. Mod는 파일을 읽고, spawn Hook은 실행 모델을 관측할 뿐 덮어쓰지 않는다. Claude Code의 에이전트 파일 갱신이 반영된 뒤 새 실행부터 적용된다. 실행 중이거나 재개되는 에이전트는 바꾸지 않는다. Architect는 Fable 고정, Implementer와 Verifier는 서로 다른 별칭만 허용한다. 기존 기본값은 Opus/Sonnet/Fable/Sonnet/Sonnet/Haiku(구현/검증/설계/조사/디자인/Explore)이며 Manager는 저위험 작업도 model 인수를 지정하지 않는다. 내장 Explore 대신 읽기 전용 `asterbraid-explore.md`를 사용한다. Manager 모델은 Claude Code `/model`에서 바꾼다. 표시되는 실행 모델은 Claude Code가 보고한 값이며 OmniRoute 뒤의 실제 모델이나 비용을 보장하지 않는다. Effort와 사용자 지정 모델 ID는 변경하지 않는다.
+관제 Pane의 9번 모델 탭 또는 `/asterbraid models`에서 절약·균형·고성능·기존 기본값 복원 및 역할별 모델을 선택한다. 선택값은 즉시 화면에 미리보기되며, `모델 설정 적용` 버튼을 누를 때만 파일을 수정한다. 적용 결과는 탭 상단에 표시하고 모든 MD를 다시 읽어 확인한다. 설정은 Python `.claude/hooks/model_config.py`가 `.claude/agents/*.md`의 YAML `model` 항목만 수정해 저장한다. Mod는 파일을 읽고, spawn Hook은 실행 모델을 관측할 뿐 덮어쓰지 않는다. Claude Code의 에이전트 파일 갱신이 반영된 뒤 새 실행부터 적용된다. 실행 중이거나 재개되는 에이전트는 바꾸지 않는다. Architect도 개별 선택할 수 있다(Fable은 프리셋 기본값). Implementer와 Verifier는 서로 다른 별칭만 허용한다. 선택 중에는 같아도 되지만 적용 시에는 거부한다. 기존 기본값은 Opus/Sonnet/Fable/Sonnet/Sonnet/Haiku(구현/검증/설계/조사/디자인/Explore)이며 Manager는 저위험 작업도 model 인수를 지정하지 않는다. 내장 Explore 대신 읽기 전용 `asterbraid-explore.md`를 사용한다. Manager 모델은 Claude Code `/model`에서 바꾼다. 표시되는 실행 모델은 Claude Code가 보고한 값이며 OmniRoute 뒤의 실제 모델이나 비용을 보장하지 않는다. Effort와 사용자 지정 모델 ID는 변경하지 않는다.
 
 에이전트 탭(3번)에서도 역할 옆에 Claude Code가 보고한 모델을 표시한다. 넓으면 전체 모델명, 좁으면 HAI/SON/OPU/FAB로 축약한다. 요청만 관측된 경우 `~`, 기존 미확인 기록은 `?`로 구분한다. 일반 너비에서 단계명과 팀원 대기 상태를 유지하고, 공간이 부족하면 마지막 도구·토큰·도구 수 순으로 생략한다.
 
 ### 모델 파일의 Git 관리 (기존 설치 마이그레이션)
 
-설치기는 모델 변경 대상 6개 MD만 루트 `.gitignore`에 추가한다(Manager와 다른 에이전트는 제외). 템플릿 저장소의 원본은 계속 추적된다. 이미 추적된 프로젝트에서는 update 뒤 안내에 따라 **메인 체크아웃/통합 브랜치에서** 다음을 실행하고, 하네스 변경과 함께 커밋한다. 모델 버튼은 추적 중이거나 무시되지 않은 파일의 수정을 거부한다.
+설치기는 모델 변경 대상 6개 MD만 루트 `.gitignore`에 추가한다(Manager와 다른 에이전트는 제외). 템플릿 저장소의 원본은 계속 추적된다. 이미 추적된 프로젝트에서는 update 뒤 안내에 따라 **메인 체크아웃/통합 브랜치에서** 다음을 실행하고, 하네스 변경과 함께 커밋한다. 적용 버튼은 추적 중이거나 무시되지 않은 파일의 수정을 거부하고 사유를 모델 탭에 표시한다.
 
 ```sh
 git rm --cached -- .claude/agents/implementer.md .claude/agents/verifier.md .claude/agents/architect.md .claude/agents/researcher.md .claude/agents/designer.md

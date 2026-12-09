@@ -19,6 +19,9 @@ const activityA = atom({ plugin: 'asterbraid-dashboard', key: 'activity' } as co
 const viewA = atom({ plugin: 'asterbraid-dashboard', key: 'view' } as const, C.DEFAULT_VIEW, { shape: 'view-4' })
 const usageA = atom({ plugin: 'asterbraid-dashboard', key: 'usage' } as const, { costUsd: null, contextPct: null } as Usage, { shape: 'usage-1' })
 const docA = atom({ plugin: 'asterbraid-dashboard', key: 'doc' } as const, null as DocView | null, { shape: 'doc-1' })
+type ModelEdit = { root: string; draft: M.Models | null; baseline: M.Models | null; phase: 'idle' | 'saving' | 'error' | 'saved'; message: string }
+const EMPTY_MODEL_EDIT: ModelEdit = { root: '', draft: null, baseline: null, phase: 'idle', message: '' }
+const modelEditA = atom({ plugin: 'asterbraid-dashboard', key: 'modelEdit' } as const, EMPTY_MODEL_EDIT, { shape: 'model-edit-1' })
 const DOC_LINES = 60
 
 // 팔레트는 core의 표 한 곳에서 정한다(색·바탕·뺀 테마 처리)
@@ -456,27 +459,49 @@ async function readModels($: EngineInterface, root: string): Promise<M.Policy> {
   return M.fromAgentFiles(await Promise.all(M.ROLES.map(role => $.fs.read(`${root}/.claude/agents/${M.fileName(role)}`))))
 }
 
-async function saveModels($: EngineInterface, root: string, args: string[]): Promise<string> {
-  if (!cfg.allowActions) return '읽기 전용 설정이다'
+async function editModels($: EngineInterface, root: string, saved: M.Models, edit: (draft: M.Models) => M.Models) {
+  if (!cfg.allowActions || (await read($, metaA)).root !== root) return
+  await update($, modelEditA, old => {
+    const current = old.root === root ? old : EMPTY_MODEL_EDIT
+    if (current.phase === 'saving') return current
+    const baseline = current.baseline ?? saved
+    const draft = edit(current.draft ?? saved)
+    return { root, baseline: M.sameModels(draft, saved) ? null : baseline, draft: M.sameModels(draft, saved) ? null : draft, phase: 'idle', message: '' }
+  })
+}
+
+async function discardModels($: EngineInterface, root: string) {
+  if (!cfg.allowActions) return
+  await update($, modelEditA, old => old.root === root && old.phase !== 'saving' ? { ...EMPTY_MODEL_EDIT, root } : old)
+}
+
+async function saveModels($: EngineInterface, root: string): Promise<void> {
+  if (!cfg.allowActions) return
   const lock = `models:${root}`
-  if (inflight.has(lock)) return '모델 설정을 저장하는 중이다'
+  if (inflight.has(lock)) return
   inflight.add(lock)
   try {
+    const edit = await read($, modelEditA)
+    if (edit.root !== root || !edit.draft || !edit.baseline) return
+    const draft = edit.draft
+    if (!M.validModels(draft)) throw new Error('Implementer와 Verifier는 서로 다른 모델이어야 한다')
     if ((await read($, metaA)).root !== root) throw new Error('프로젝트가 바뀌었다')
+    await update($, modelEditA, old => ({ ...old, phase: 'saving', message: 'MD 파일에 적용 중…' }))
     const [script, base] = await Promise.all([
       $.fs.stat(`${root}/.claude/hooks/model_config.py`, { resolve: true }),
       $.fs.stat(root, { resolve: true }),
     ])
-    if (!script?.realPath || !base?.realPath || script.kind !== 'file' || !C.isInside(script.realPath, base.realPath, caseless())) throw new Error('model_config.py를 프로젝트에서 찾지 못했다')
-    const r = await $.process.run([...C.launcherArgv(cfg.launcher), script.realPath, ...args], { cwd: base.realPath, timeoutMs: 60_000 })
-    if (r.exitCode !== 0) throw new Error(C.fit(C.redact((r.stderr || r.stdout).trim()), 600))
-    const message = 'MD 모델 설정 저장 · 새 에이전트부터 적용'
-    await setView($, v => ({ ...v, lastAction: message }))
-    return message
+    if (!script?.realPath || !base?.realPath || script.kind !== 'file' || !C.isInside(script.realPath, base.realPath, caseless())) throw new Error('model_config.py를 프로젝트에서 찾지 못했다. update를 확인한다')
+    const r = await $.process.run([...C.launcherArgv(cfg.launcher), script.realPath, 'apply', JSON.stringify(draft), '--expected', JSON.stringify(edit.baseline)], { cwd: base.realPath, timeoutMs: 60_000 })
+    if (r.exitCode !== 0) throw new Error(C.fit(C.redact((r.stderr || r.stdout || 'Python 실행 실패: ' + r.exitCode).trim()), 800))
+    const reported: unknown = JSON.parse(r.stdout)
+    if (!M.validModels(reported) || !M.sameModels(reported, draft)) throw new Error('Python 응답이 요청한 모델과 다르다. MD 파일을 확인한다')
+    const actual = await readModels($, root)
+    if (!M.sameModels(actual.models, draft)) throw new Error('MD 파일 재확인 실패: 변경값이 파일과 일치하지 않는다. 선택 취소 후 다시 읽는다')
+    await update($, modelEditA, old => old.root === root ? { ...EMPTY_MODEL_EDIT, root, phase: 'saved', message: '적용 완료 · MD 파일 재확인 성공' } : old)
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    await setView($, v => ({ ...v, lastAction: '✗ ' + message }))
-    return message
+    const message = C.fit(C.redact(C.stripControl(err instanceof Error ? err.message : String(err))), 800)
+    await update($, modelEditA, old => old.root === root ? { ...old, phase: 'error', message: '적용 실패: ' + message } : old)
   } finally {
     inflight.delete(lock)
   }
@@ -666,7 +691,11 @@ export const register: Register = (on, options) => {
       read($, snapA), read($, metaA), read($, runsA), read($, activityA), read($, viewA), read($, usageA), read($, docA), $.clock.now(),
     ])
     const view = normalizeView(view0)
-    const modelPolicy = view.tab === 'models' && meta.root ? await readModels($, meta.root).catch(() => null) : null
+    const modelRead = view.tab === 'models' && meta.root
+      ? await readModels($, meta.root).then(policy => ({ policy, error: '' })).catch(err => ({ policy: null, error: C.fit(C.redact(C.stripControl(err instanceof Error ? err.message : String(err))), 800) }))
+      : { policy: null, error: '' }
+    const modelPolicy = modelRead.policy
+    const modelEdit = view.tab === 'models' ? await read($, modelEditA) : EMPTY_MODEL_EDIT
     // 6-1: 글자는 세 단계(제목 = section 구분선, 본문 = plain, 설명 = dim)만 쓴다. 색은 core의 표 한 곳에서 온다(4-15 밤하늘)
     const pal = paletteOf(view)
     const toneP = (t: C.Tone) => ({ color: toneColor(pal, t), dimColor: toneDim(pal, t) })
@@ -1028,26 +1057,39 @@ export const register: Register = (on, options) => {
     const modelsTab = () => {
       const root = meta.root
       const policy = modelPolicy
-      if (!root || !policy) return <Text {...dimP}>모델 설정을 읽을 수 없다. /asterbraid refresh</Text>
+      if (!root || !policy) return <Text {...toneP('warn')} wrap="wrap">모델 설정을 읽을 수 없다. {modelRead.error || '프로젝트 루트를 확인한다'} · /asterbraid refresh</Text>
+      const edit = modelEdit.root === root ? modelEdit : EMPTY_MODEL_EDIT
+      const selected = edit.draft ? M.policyFor(edit.draft) : policy
+      const dirty = !!edit.draft && !M.sameModels(selected.models, policy.models)
+      const saving = edit.phase === 'saving'
+      const valid = M.validModels(selected.models)
       return (
         <Box flexDirection="column">
           {line(C.section('서브에이전트 모델', W))}
-          <Text {...plainP}>현재 프리셋: {policy.preset === 'custom' ? '사용자 지정' : M.LABELS[policy.preset]}</Text>
-          {can && <Box flexWrap="wrap" columnGap={1}>
+          <Text {...plainP}>현재 파일: {policy.preset === 'custom' ? '사용자 지정' : M.LABELS[policy.preset]}</Text>
+          <Text {...toneP(dirty ? 'warn' : 'dim')} wrap="wrap">선택: {selected.preset === 'custom' ? '사용자 지정' : M.LABELS[selected.preset]}{dirty ? ' · 미적용' : ' · 파일과 일치'}</Text>
+          {edit.message && <Text {...toneP(edit.phase === 'error' ? 'err' : edit.phase === 'saved' ? 'ok' : 'info')} wrap="wrap">{edit.message}</Text>}
+          {!valid && <Text {...toneP('warn')} wrap="wrap">Implementer와 Verifier는 서로 다른 모델로 선택해야 한다.</Text>}
+          {can && !saving && <Box flexWrap="wrap" columnGap={1}>
             {M.PRESETS.map(p => <Button key={`model-preset-${p}`} label={M.LABELS[p]}
-              variant={policy.preset === p ? 'primary' : undefined}
-              onPress={() => saveModels($, root, ['preset', p])} />)}
+              variant={selected.preset === p ? 'primary' : undefined}
+              onPress={() => editModels($, root, policy.models, () => M.preset(p).models)} />)}
           </Box>}
           {M.ROLES.map(role => (
             <Box key={`model-role-${role}`} flexDirection="column">
-              {can && role !== 'architect'
-                ? <Select key={`model-${role}`} label={role} value={policy.models[role]}
+              {can && !saving
+                ? <Select key={`model-${role}`} label={role} value={selected.models[role]}
                     options={M.MODELS.map(m => ({ value: m, label: m }))}
-                    onSelect={m => { if (M.isModel(m)) void saveModels($, root, ['set', role, m]) }} />
-                : <Text {...plainP}>{role}: {policy.models[role]}{role === 'architect' ? ' (고정)' : ''}</Text>}
+                    onSelect={m => { if (M.isModel(m)) void editModels($, root, policy.models, draft => ({ ...draft, [role]: m })) }} />
+                : <Text {...plainP}>{role}: {selected.models[role]}</Text>}
+              {selected.models[role] !== policy.models[role] && <Text {...dimP}>  파일: {policy.models[role]} → 선택: {selected.models[role]}</Text>}
             </Box>
           ))}
-          <Text {...dimP} wrap="wrap">Implementer와 Verifier는 다른 모델 별칭을 사용한다. MD 파일의 model 항목만 수정한다. 새 에이전트부터 적용되며 기존 실행은 그대로다.</Text>
+          {can && !saving && <Box flexWrap="wrap" columnGap={1}>
+            {dirty && valid && <Button key="model-apply" label="모델 설정 적용" variant="primary" onPress={() => saveModels($, root)} />}
+            {edit.draft && <Button key="model-discard" label="선택 취소 · 파일 다시 읽기" onPress={() => discardModels($, root)} />}
+          </Box>}
+          <Text {...dimP} wrap="wrap">프리셋·개별 선택은 미리보기다. 적용 버튼을 누르면 Python이 MD 파일을 수정하고 재확인한다. 기존 실행은 그대로다.</Text>
           <Text {...dimP} wrap="wrap">Manager는 메인 세션의 /model로 변경한다. OmniRoute의 실제 모델은 여기서 확인할 수 없다.</Text>
           {!can && <Text {...dimP}>읽기 전용 설정</Text>}
           {line(C.section('실행 모델 (Claude Code 보고)', W))}

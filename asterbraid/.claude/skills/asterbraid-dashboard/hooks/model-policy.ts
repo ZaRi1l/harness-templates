@@ -22,13 +22,12 @@ export function normalize(raw: unknown): Policy {
   if (!raw || typeof raw !== 'object') return preset('default')
   const p = raw as Partial<Policy>
   const m = p.models
-  if (!m || !ROLES.every(r => isModel(m[r])) || m.architect !== 'fable' || m.implementer === m.verifier) return preset('default')
+  if (!m || !ROLES.every(r => isModel(m[r])) || m.implementer === m.verifier) return preset('default')
   const name = isPreset(p.preset) && ROLES.every(r => m[r] === VALUES[p.preset as Preset][r]) ? p.preset : 'custom'
   return { preset: name, models: { ...m } }
 }
 export function change(p: Policy, role: Role, model: Model): Policy {
   if (!isRole(role) || !isModel(model)) throw new Error('지원하지 않는 역할 또는 모델')
-  if (role === 'architect') throw new Error('Architect는 Fable 고정')
   const models = { ...p.models, [role]: model }
   if (models.implementer === models.verifier) throw new Error('Implementer와 Verifier는 서로 다른 모델이어야 한다')
   return { preset: 'custom', models }
@@ -46,6 +45,16 @@ export function fromAgentFiles(files: string[]): Policy {
     if (matches.length !== 1 || (front[1]!.match(/^model[ \t]*:/gm) ?? []).length !== 1) throw new Error(fileName(role) + ': model 항목 오류')
     models[role] = matches[0]![1] as Model
   })
-  const match = PRESETS.find(p => ROLES.every(r => models[r] === VALUES[p][r]))
-  return { preset: match ?? 'custom', models }
+  return policyFor(models)
+}
+
+export const sameModels = (a: Models, b: Models) => ROLES.every(role => a[role] === b[role])
+export function policyFor(models: Models): Policy {
+  const match = PRESETS.find(p => sameModels(models, VALUES[p]))
+  return { preset: match ?? 'custom', models: { ...models } }
+}
+export function validModels(raw: unknown): raw is Models {
+  if (!raw || typeof raw !== 'object') return false
+  const models = raw as Partial<Models>
+  return Object.keys(models).length === ROLES.length && ROLES.every(r => isModel(models[r])) && models.implementer !== models.verifier
 }

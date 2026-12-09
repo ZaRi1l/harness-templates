@@ -204,7 +204,7 @@ type Calls = { argv: string[][]; live: { snap: Snapshot | string; mtime: number 
 // 엔진은 realPath를 실행 중인 OS의 표기로 돌려준다(Windows면 D:\repo\...). 비교할 때는 / 로 맞춘다.
 const slash = (a: string[] | undefined) => a?.map(x => x.replace(/\\/g, '/').replace(/^[A-Za-z]:/, ''))
 
-const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boolean; sysname?: string; noPathExplorer?: boolean; teammateOnly?: boolean; noSnapshotYet?: boolean } = {}): Calls => {
+const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boolean; sysname?: string; noPathExplorer?: boolean; teammateOnly?: boolean; noSnapshotYet?: boolean; modelWriteFails?: boolean; modelNoWrite?: boolean } = {}): Calls => {
   const calls: Calls = { argv: [], live: { snap, mtime: 1 }, clock: mock.clock(on), agents: [] }
   on('command.register', () => ({ value: { command: 'asterbraid' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -230,9 +230,13 @@ const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boole
     if (opts.noPathExplorer && e.argv[0] === 'explorer.exe') throw new Error('spawn explorer.exe ENOENT')
     const idx = e.argv.findIndex(v => v.endsWith('model_config.py'))
     if (idx >= 0) {
-      const [cmd, role, model] = e.argv.slice(idx + 1)
-      if (cmd === 'preset' && M.isPreset(role)) agentPolicy = M.preset(role)
-      if (cmd === 'set' && M.isRole(role) && M.isModel(model)) agentPolicy = M.change(agentPolicy, role, model)
+      const [cmd, payload] = e.argv.slice(idx + 1)
+      if (cmd === 'apply') {
+        if (opts.modelWriteFails) return { value: { exitCode: 2, stdout: '', stderr: 'Git 추적 중인 에이전트 파일', isStdoutTruncated: false, isStderrTruncated: false } }
+        const models = JSON.parse(payload ?? '{}') as M.Models
+        if (!opts.modelNoWrite) agentPolicy = M.policyFor(models)
+        return { value: { exitCode: 0, stdout: JSON.stringify(models), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+      }
     }
     const out = e.argv[0] === 'git' ? `${ROOT}/.git\n` : '{}'
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -1214,41 +1218,71 @@ test('결정 카드: 내 의견과, 다시 연 결정이 반영한 의견을 보
   await ui.unmount()
 })
 
-test('모델 프리셋과 개별 변경: Architect 고정, 구현·검증 분리, 잘못된 저장값 복구', async () => {
+test('모델 프리셋과 개별 변경: Architect 선택 가능, 구현·검증 분리, 잘못된 저장값 복구', async () => {
   for (const p of M.PRESETS) {
     const policy = M.preset(p)
     expect(policy.models.architect).toBe('fable')
     expect(policy.models.implementer === policy.models.verifier).toBe(false)
     expect(M.normalize(policy)).toEqual(policy)
   }
-  expect(M.normalize({ preset: 'economy', models: { ...M.preset('economy').models, architect: 'haiku' } })).toEqual(M.preset('default'))
+  expect(M.normalize({ preset: 'economy', models: { ...M.preset('economy').models, architect: 'haiku' } }).models.architect).toBe('haiku')
   let refused = 0
   try { M.change(M.preset('economy'), 'implementer', 'sonnet') } catch { refused++ }
-  try { M.change(M.preset('economy'), 'architect', 'opus') } catch { refused++ }
-  expect(refused).toBe(2)
+  expect(M.change(M.preset('economy'), 'architect', 'opus').models.architect).toBe('opus')
+  expect(refused).toBe(1)
   expect(M.change(M.preset('economy'), 'researcher', 'opus').preset).toBe('custom')
   expect(M.requested(M.preset('economy'), 'general-purpose')).toBe(undefined)
 })
 
-test('모델 탭: Python 파일 변경 명령과 새 spawn 실행 모델 표시', async ($, on) => {
+test('모델 탭: 선택과 적용 분리, Architect 변경, 파일 재확인', async ($, on) => {
   const calls = engine(on)
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'tab-models' })
   await ui.press({ key: 'model-preset-economy' })
-  expect(calls.argv.some(a => a.some(x => x.endsWith('model_config.py')) && a.slice(-2).join(' ') === 'preset economy')).toBe(true)
-  const imp = await spawn($, '구현', 'implementer', 'model-impl')
-  const ver = await spawn($, '검증', 'verifier', 'model-ver')
-  const arch = await spawn($, '설계', 'architect', 'model-arch')
-  expect(imp.model).toBe('haiku')
-  expect(ver.model).toBe('sonnet')
-  expect(arch.model).toBe('fable')
+  expect(await ui.find({ type: 'Text', text: /절약 · 미적용/ })).toBeDefined()
+  expect(calls.argv.some(a => a.some(x => x.endsWith('model_config.py')))).toBe(false)
+  expect((await spawn($, '구현', 'implementer', 'before-apply')).model).toBe('opus')
+  await ui.select({ key: 'model-architect', value: 'opus' })
+  await ui.press({ key: 'model-apply' })
+  expect(calls.argv.some(a => a.includes('apply') && a.some(x => x.endsWith('model_config.py')))).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /적용 완료 · MD 파일 재확인 성공/ })).toBeDefined()
+  expect((await spawn($, '구현', 'implementer', 'model-impl')).model).toBe('haiku')
+  expect((await spawn($, '검증', 'verifier', 'model-ver')).model).toBe('sonnet')
+  expect((await spawn($, '설계', 'architect', 'model-arch')).model).toBe('opus')
   await ui.press({ key: 'model-preset-balanced' })
+  await ui.press({ key: 'model-apply' })
   expect((await spawn($, '구현', 'implementer', 'model-next')).model).toBe('sonnet')
   expect((await spawn($, '검증', 'verifier', 'model-next-ver')).model).toBe('opus')
   await ui.select({ key: 'model-researcher', value: 'haiku' })
-  expect(calls.argv.some(a => a.slice(-3).join(' ') === 'set researcher haiku')).toBe(true)
-  expect((await spawn($, '탐색', 'asterbraid-explore', 'model-explore')).model).toBe('haiku')
+  await ui.press({ key: 'model-apply' })
+  expect((await spawn($, '조사', 'researcher', 'model-research')).model).toBe('haiku')
+  await ui.unmount()
+})
+
+test('모델 탭: Python 오류가 탭에 보이고 미적용 선택을 유지한다', async ($, on) => {
+  engine(on, SNAP, { modelWriteFails: true })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-models' })
+  await ui.press({ key: 'model-preset-economy' })
+  await ui.press({ key: 'model-apply' })
+  expect(await ui.find({ type: 'Text', text: /적용 실패: Git 추적 중인 에이전트 파일/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /절약 · 미적용/ })).toBeDefined()
+  expect((await spawn($, '구현', 'implementer', 'unchanged')).model).toBe('opus')
+  await ui.press({ key: 'model-discard' })
+  expect(await ui.find({ type: 'Text', text: /미적용/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('모델 탭: Python 성공 응답만으로 적용 완료라 표시하지 않는다', async ($, on) => {
+  engine(on, SNAP, { modelNoWrite: true })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-models' })
+  await ui.press({ key: 'model-preset-economy' })
+  await ui.press({ key: 'model-apply' })
+  expect(await ui.find({ type: 'Text', text: /적용 실패: MD 파일 재확인 실패/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1287,6 +1321,7 @@ test('에이전트 탭: 모델 프리셋으로 시작한 에이전트의 실제 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'tab-models' })
   await ui.press({ key: 'model-preset-economy' })
+  await ui.press({ key: 'model-apply' })
   await spawn($, '[auto-task id=API pool=implement attempt=1]\n구현', 'implementer', 'model-agent-tab')
   await ui.press({ key: 'tab-agents' })
   expect(await ui.find({ type: 'Text', text: /\[HAI\]/ })).toBeDefined()

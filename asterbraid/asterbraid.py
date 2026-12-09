@@ -63,8 +63,7 @@ def model_variants(data):
 
 def model_only_change(dst, src):
     current, template = model_parts(dst.read_bytes().replace(b"\r\n", b"\n")), model_parts(src.read_bytes().replace(b"\r\n", b"\n"))
-    return bool(current and template and current[::2] == template[::2] and
-                (dst.name != "architect.md" or current[1] == b"fable"))
+    return bool(current and template and current[::2] == template[::2])
 
 
 def model_matches_lock(dst, recorded):
@@ -213,10 +212,8 @@ def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
             files[rel] = new
         elif rel in MODEL_AGENTS and rel in old and model_matches_lock(dst, old[rel]) and model_parts(src.read_bytes()):
             # Preserve model while updating the rest of an unmodified agent definition.
-            before, default, after = model_parts(src.read_bytes())
+            before, _, after = model_parts(src.read_bytes())
             chosen = model_parts(dst.read_bytes())[1]
-            if rel.endswith("/architect.md"):
-                chosen = default
             acts.append(("write", rel, "새 버전(로컬 모델 유지)", (before + chosen + after).decode("utf-8")))
             files[rel] = new
         elif rel in old and matches_lock(dst, old[rel]):

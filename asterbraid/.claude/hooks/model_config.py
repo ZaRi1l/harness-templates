@@ -53,10 +53,8 @@ def with_model(data, model):
 
 
 def validate(models):
-    if set(models) != set(ROLES) or any(m not in MODELS for m in models.values()):
+    if not isinstance(models, dict) or set(models) != set(ROLES) or any(m not in MODELS for m in models.values()):
         raise Refused("지원하지 않는 역할 또는 모델")
-    if models["architect"] != "fable":
-        raise Refused("Architect는 Fable 고정")
     if models["implementer"] == models["verifier"]:
         raise Refused("Implementer와 Verifier는 서로 다른 모델이어야 한다")
 
@@ -110,10 +108,14 @@ def configure(root, command, value=None, model=None):
         local_only(root)
         if command == "preset":
             models = dict(PRESETS[value])
-        else:
-            if value == "architect":
-                raise Refused("Architect는 Fable 고정")
+        elif command == "apply":
+            if model is not None and current != model:
+                raise Refused("다른 세션에서 모델 파일이 바뀌었다. 선택 취소 후 다시 읽는다")
+            models = value
+        elif command == "set":
             models = {**current, value: model}
+        else:
+            raise Refused("지원하지 않는 명령")
         validate(models)
         revised = {r: with_model(data, models[r]) for r, data in originals.items() if models[r] != current[r]}
         # Validate every file before changing any; rollback successful writes if a later write fails.
@@ -124,11 +126,14 @@ def configure(root, command, value=None, model=None):
             for r, data in revised.items():
                 atomic_bytes(paths[r], data)
                 written.append(r)
-        except OSError as err:
+            actual = {r: get_model(p.read_bytes()) for r, p in paths.items()}
+            if actual != models:
+                raise Refused("MD 파일 재확인 실패")
+        except (OSError, Refused) as err:
             for r in reversed(written):
                 atomic_bytes(paths[r], originals[r])
             raise Refused(f"모델 파일 수정 실패(되돌림): {err}")
-        return models
+        return actual
 
 
 def main():
@@ -140,9 +145,17 @@ def main():
     s = sub.add_parser("set")
     s.add_argument("value", choices=ROLES)
     s.add_argument("model", choices=MODELS)
+    a = sub.add_parser("apply")
+    a.add_argument("value", help="전체 역할의 모델 JSON")
+    a.add_argument("--expected", help="선택 시작 시 읽은 모델 JSON")
     args = ap.parse_args()
     try:
-        result = configure(Path.cwd(), args.command, getattr(args, "value", None), getattr(args, "model", None))
+        value = getattr(args, "value", None)
+        model = getattr(args, "model", None)
+        if args.command == "apply":
+            value = json.loads(value)
+            model = json.loads(args.expected) if args.expected is not None else None
+        result = configure(Path.cwd(), args.command, value, model)
         print(json.dumps(result, ensure_ascii=True))
     except (Refused, Busy, OSError, ValueError) as err:
         print(str(err), file=sys.stderr)
