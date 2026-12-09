@@ -34,4 +34,18 @@ export function change(p: Policy, role: Role, model: Model): Policy {
   return { preset: 'custom', models }
 }
 export const requested = (p: Policy, role: string) => isRole(role) ? p.models[role] : undefined
-export const key = (root: string) => 'models:v1:' + root
+
+export const fileName = (role: Role) => role === 'Explore' ? 'asterbraid-explore.md' : role + '.md'
+export function fromAgentFiles(files: string[]): Policy {
+  if (files.length !== ROLES.length) throw new Error('에이전트 파일 수 불일치')
+  const models = {} as Models
+  ROLES.forEach((role, i) => {
+    const front = /^---\r?\n([\s\S]*?)^---[ \t]*\r?(?:\n|$)/m.exec(files[i] ?? '')
+    if (!front || front.index !== 0) throw new Error(fileName(role) + ': frontmatter 없음')
+    const matches = [...front[1]!.matchAll(/^model:[ \t]*(haiku|sonnet|opus|fable)[ \t]*\r?$/gm)]
+    if (matches.length !== 1 || (front[1]!.match(/^model[ \t]*:/gm) ?? []).length !== 1) throw new Error(fileName(role) + ': model 항목 오류')
+    models[role] = matches[0]![1] as Model
+  })
+  const match = PRESETS.find(p => ROLES.every(r => models[r] === VALUES[p][r]))
+  return { preset: match ?? 'custom', models }
+}
