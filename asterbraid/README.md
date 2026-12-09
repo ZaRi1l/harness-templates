@@ -394,3 +394,7 @@ python .claude/hooks/finalize.py --target main --apply   # 사용자 승인 하�
 ## 맞는 곳과 안 맞는 곳
 - 맞는 곳: 작업이 많고 오래 이어지며, 사용자가 진행을 지켜보면서 UI·설계 결정을 자주 해야 하는 프로젝트.
 - 안 맞는 곳: Mods를 쓸 수 없는 환경(→ `autonomous-parallel-dev`), 작은 작업 몇 개(→ `solo-guarded-dev`), 테스트가 없거나 느린 프로젝트.
+
+## 서브에이전트 모델 설정
+
+관제 Pane의 9번 모델 탭 또는 `/asterbraid models`에서 절약·균형·고성능·기존 기본값 복원 및 역할별 모델을 선택한다. 설정은 프로젝트 경로별 Mod 영구 저장소에 남고 새로운 서브에이전트 실행부터 적용된다. 실행 중이거나 재개되는 에이전트는 바꾸지 않는다. Architect는 Fable 고정, Implementer와 Verifier는 서로 다른 별칭만 허용한다. 기존 기본값은 Opus/Sonnet/Fable/Sonnet/Sonnet/Haiku(구현/검증/설계/조사/디자인/Explore)이며 Mod가 활성화된 동안 Manager의 저위험 모델 지정보다 우선한다. Manager 모델은 Claude Code `/model`에서 바꾼다. 표시되는 실행 모델은 Claude Code가 보고한 값이며 OmniRoute 뒤의 실제 모델이나 비용을 보장하지 않는다. Effort와 사용자 지정 모델 ID는 변경하지 않는다.
