@@ -1,5 +1,5 @@
 // asterbraid-dashboard: sched.py가 쓴 읽기 전용 스냅샷과 이 세션에서 관측한 에이전트 이벤트를 보여 준다.
-// 원칙: 모델 정책을 적용하는 agent.spawn 외의 관찰 Hook은 next(e)의 결과를 그대로 돌려준다. 작업 상태는 사용자가 직접 누르거나 입력한 행동만
+// 원칙: 관찰 Hook은 next(e)의 결과를 그대로 돌려준다. 작업 상태는 사용자가 직접 누르거나 입력한 행동만
 // sched.py 명령(argv, 셸 없음)으로 바꾼다. 렌더링 중에는 파일·프로세스를 건드리지 않는다.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
@@ -453,19 +453,24 @@ async function openDoc($: EngineInterface, task: string, rel: string) {
 }
 
 async function readModels($: EngineInterface, root: string): Promise<M.Policy> {
-  return M.normalize(await $.store.get(M.key(root)))
+  return M.fromAgentFiles(await Promise.all(M.ROLES.map(role => $.fs.read(`${root}/.claude/agents/${M.fileName(role)}`))))
 }
 
-async function saveModels($: EngineInterface, root: string, edit: (p: M.Policy) => M.Policy): Promise<string> {
+async function saveModels($: EngineInterface, root: string, args: string[]): Promise<string> {
   if (!cfg.allowActions) return '읽기 전용 설정이다'
-  const lock = M.key(root)
+  const lock = `models:${root}`
   if (inflight.has(lock)) return '모델 설정을 저장하는 중이다'
   inflight.add(lock)
   try {
     if ((await read($, metaA)).root !== root) throw new Error('프로젝트가 바뀌었다')
-    const policy = edit(await readModels($, root))
-    await $.store.set(lock, policy)
-    const message = '모델 설정 저장 · 다음 새 에이전트부터 적용'
+    const [script, base] = await Promise.all([
+      $.fs.stat(`${root}/.claude/hooks/model_config.py`, { resolve: true }),
+      $.fs.stat(root, { resolve: true }),
+    ])
+    if (!script?.realPath || !base?.realPath || script.kind !== 'file' || !C.isInside(script.realPath, base.realPath, caseless())) throw new Error('model_config.py를 프로젝트에서 찾지 못했다')
+    const r = await $.process.run([...C.launcherArgv(cfg.launcher), script.realPath, ...args], { cwd: base.realPath, timeoutMs: 60_000 })
+    if (r.exitCode !== 0) throw new Error(C.fit(C.redact((r.stderr || r.stdout).trim()), 600))
+    const message = 'MD 모델 설정 저장 · 새 에이전트부터 적용'
     await setView($, v => ({ ...v, lastAction: message }))
     return message
   } catch (err) {
@@ -521,14 +526,10 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // ---------------------------------------------------------------- 관찰 (agent.spawn의 모델 정책만 예외)
+  // ---------------------------------------------------------------- 관찰 (결과를 바꾸지 않는다)
 
   on('agent.spawn', async ($, e, next) => {
-    const root = (await read($, metaA)).root
-    // 이미 존재하는 에이전트의 재개/포크에는 모델 변경을 시도하지 않는다.
-    const model = root && !e.resume && !e.fork && M.isRole(e.subagentType)
-      ? M.requested(await readModels($, root), e.subagentType) : undefined
-    const started = await next(model ? { ...e, model } : e)
+    const started = await next(e)
     try {
       ensureTimer($)
       // agentId가 없으면 팀원 주소로 대신 잇는다(자기 터미널 Pane에서 도는 팀원은 주소가 곧 id다)
@@ -544,7 +545,7 @@ export const register: Register = (on, options) => {
           : {
               agentId: id, role: e.subagentType, description: C.fit(C.redact(C.stripControl(e.description ?? '')), 80),
               task: mk?.task ?? null, pool: mk?.pool ?? null, attempt: mk?.attempt ?? null, status: 'running', startedMs: now,
-              endedMs: null, tools: 0, lastTool: '', errors: 0, lastActiveMs: now, failStreak: 0, tokens: null, cwd: e.cwd ?? '', requestedModel: model ?? e.model ?? null,
+              endedMs: null, tools: 0, lastTool: '', errors: 0, lastActiveMs: now, failStreak: 0, tokens: null, cwd: e.cwd ?? '', requestedModel: e.model ?? null,
               model: started.model ?? null,
             }
         await update($, runsA, list => C.upsertRun(C.listOf<Run>(list), run))
@@ -1035,18 +1036,18 @@ export const register: Register = (on, options) => {
           {can && <Box flexWrap="wrap" columnGap={1}>
             {M.PRESETS.map(p => <Button key={`model-preset-${p}`} label={M.LABELS[p]}
               variant={policy.preset === p ? 'primary' : undefined}
-              onPress={() => saveModels($, root, () => M.preset(p))} />)}
+              onPress={() => saveModels($, root, ['preset', p])} />)}
           </Box>}
           {M.ROLES.map(role => (
             <Box key={`model-role-${role}`} flexDirection="column">
               {can && role !== 'architect'
                 ? <Select key={`model-${role}`} label={role} value={policy.models[role]}
                     options={M.MODELS.map(m => ({ value: m, label: m }))}
-                    onSelect={m => { if (M.isModel(m)) void saveModels($, root, p => M.change(p, role, m)) }} />
+                    onSelect={m => { if (M.isModel(m)) void saveModels($, root, ['set', role, m]) }} />
                 : <Text {...plainP}>{role}: {policy.models[role]}{role === 'architect' ? ' (고정)' : ''}</Text>}
             </Box>
           ))}
-          <Text {...dimP} wrap="wrap">Implementer와 Verifier는 다른 모델 별칭을 사용한다. 새 에이전트부터 적용되며 기존 실행은 그대로다.</Text>
+          <Text {...dimP} wrap="wrap">Implementer와 Verifier는 다른 모델 별칭을 사용한다. MD 파일의 model 항목만 수정한다. 새 에이전트부터 적용되며 기존 실행은 그대로다.</Text>
           <Text {...dimP} wrap="wrap">Manager는 메인 세션의 /model로 변경한다. OmniRoute의 실제 모델은 여기서 확인할 수 없다.</Text>
           {!can && <Text {...dimP}>읽기 전용 설정</Text>}
           {line(C.section('실행 모델 (Claude Code 보고)', W))}
