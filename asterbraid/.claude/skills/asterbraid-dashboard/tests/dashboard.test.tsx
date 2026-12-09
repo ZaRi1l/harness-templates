@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import * as C from '../hooks/core'
+import * as M from '../hooks/model-policy'
 import type { Run, Snapshot } from '../types'
 
 const ROOT = '/repo'
@@ -237,7 +238,7 @@ const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boole
   })
   on('fs.read', (_, e) => ({ value: e.path.endsWith('.md') ? '# 설계\n계약 본문' : typeof calls.live.snap === 'string' ? calls.live.snap : JSON.stringify(calls.live.snap) }))
   let spawned = 0
-  on('agent.spawn', () => (opts.teammateOnly ? { model: 'sonnet', teammateId: `mate-${++spawned}@team` } : { model: 'sonnet', agentId: `ag-${++spawned}` }))
+  on('agent.spawn', (_, e) => (opts.teammateOnly ? { model: e.model ?? 'sonnet', teammateId: `mate-${++spawned}@team` } : { model: e.model ?? 'sonnet', agentId: `ag-${++spawned}` }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   return calls
 }
@@ -1196,5 +1197,39 @@ test('결정 카드: 내 의견과, 다시 연 결정이 반영한 의견을 보
   expect(await ui.find({ type: 'Text', text: /manager 확인 대기/ })).toBeDefined()
   await ui.press({ key: 'pick-D-1-A' })
   expect(calls.argv.find(a => a.includes('answer'))?.slice(-6)).toEqual(['decide', 'answer', 'D-1', '--choice=A', '--by', 'tui'])
+  await ui.unmount()
+})
+
+test('모델 프리셋과 개별 변경: Architect 고정, 구현·검증 분리, 잘못된 저장값 복구', async () => {
+  for (const p of M.PRESETS) {
+    const policy = M.preset(p)
+    expect(policy.models.architect).toBe('fable')
+    expect(policy.models.implementer === policy.models.verifier).toBe(false)
+    expect(M.normalize(policy)).toEqual(policy)
+  }
+  expect(M.normalize({ preset: 'economy', models: { ...M.preset('economy').models, architect: 'haiku' } })).toEqual(M.preset('default'))
+  let refused = 0
+  try { M.change(M.preset('economy'), 'implementer', 'sonnet') } catch { refused++ }
+  try { M.change(M.preset('economy'), 'architect', 'opus') } catch { refused++ }
+  expect(refused).toBe(2)
+  expect(M.change(M.preset('economy'), 'researcher', 'opus').preset).toBe('custom')
+  expect(M.requested(M.preset('economy'), 'general-purpose')).toBe(undefined)
+})
+
+test('모델 탭: 프리셋 저장 후 새 spawn에 적용하고 실행 모델 표시', async ($, on) => {
+  engine(on)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-models' })
+  await ui.press({ key: 'model-preset-economy' })
+  const imp = await spawn($, '구현', 'implementer', 'model-impl')
+  const ver = await spawn($, '검증', 'verifier', 'model-ver')
+  const arch = await spawn($, '설계', 'architect', 'model-arch')
+  expect(imp.model).toBe('haiku')
+  expect(ver.model).toBe('sonnet')
+  expect(arch.model).toBe('fable')
+  await ui.press({ key: 'model-preset-balanced' })
+  expect((await spawn($, '구현', 'implementer', 'model-next')).model).toBe('sonnet')
+  expect((await spawn($, '검증', 'verifier', 'model-next-ver')).model).toBe('opus')
   await ui.unmount()
 })
