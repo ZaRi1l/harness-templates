@@ -1083,13 +1083,27 @@ const padL = (s: string, w: number) => ' '.repeat(Math.max(0, w - strWidth(s))) 
 const ROLE_W = 12
 const STEP_W = 24
 
+/** Claude Code가 보고한 모델을 표시한다. 요청만 알면 ~, 둘 다 없으면 ?로 구분한다. */
+export const agentModelLabel = (r: Run, wide: boolean): string => {
+  const reported = typeof r.model === 'string' ? stripControl(r.model).trim() : ''
+  const requested = typeof r.requestedModel === 'string' ? stripControl(r.requestedModel).trim() : ''
+  const value = reported || requested
+  if (!value) return wide ? '[미확인]' : '[?]'
+  const lower = value.toLowerCase()
+  const family = /^(haiku|sonnet|opus|fable)$/.exec(lower)?.[1]
+    ?? (/^claude-/.test(lower) ? /(?:^|-)(haiku|sonnet|opus|fable)(?:-|$)/.exec(lower)?.[1] : undefined)
+  const aliases: Record<string, string> = { haiku: 'HAI', sonnet: 'SON', opus: 'OPU', fable: 'FAB' }
+  const label = family ? (wide ? family[0]!.toUpperCase() + family.slice(1) : aliases[family]) : fit(redact(value), wide ? 6 : 3)
+  return '[' + (reported ? '' : '~') + label + ']'
+}
+
 /** 완료된 작업인데 그 작업에 기대는 작업이 아직 진행 중이면 그 ID들(팀원을 남겨 둔 이유). */
 export const liveDependents = (snap: Snapshot | null, task: string) =>
   (snap?.tasks ?? []).filter(t => t.deps.includes(task) && !['COMPLETED', 'CANCELLED'].includes(t.state)).map(t => t.id)
 
 /**
  * 에이전트 탭: 작업별 트리. 작업 순서는 실행 중 에이전트가 있는 작업 → 대기 팀원만 있는 작업 → 끝난 작업(showDone일 때만),
- * 작업 안에서는 실행 중 → 대기 → 끝남. 열을 맞추고, 좁으면 마지막 도구 → 토큰 → 도구 수 순으로 뺀다.
+ * 작업 안에서는 실행 중 → 대기 → 끝남. 모델 열을 확보하고, 좁으면 마지막 도구 → 토큰 → 도구 수 순으로 뺀다.
  */
 /** maxRows를 주면(넓은 배치의 옆 열) 작업 묶음 단위로만 담고, 못 담은 작업 수를 마지막 줄에 알린다(줄 중간에서 끊지 않는다). */
 export const agentLines = (snap: Snapshot | null, runs: Run[], now: number, expanded: string | null, showDone = false, width = 90, maxRows = Infinity): Line[] => {
@@ -1101,7 +1115,13 @@ export const agentLines = (snap: Snapshot | null, runs: Run[], now: number, expa
   else push(head(`실행 중 ${running.length} · 대기 ${g.idle.length} · 끝남 ${g.ended.length}`))
   const ended = new Set(g.ended.map(r => r.agentId))
   const rank = (r: Run) => (r.status === 'running' ? 0 : ended.has(r.agentId) ? 2 : 1)
-  const base = 5 + 2 + ROLE_W + 1 + STEP_W + 7 // 들여쓰기·가지, 기호, 역할, 단계, 시간
+  const wideModel = width >= 90
+  const modelW = wideModel ? 10 : 7 // 공백 포함, [Sonnet] / [~SON]도 들어간다
+  const roleW = Math.min(ROLE_W, Math.max(8, width - 7 - modelW))
+  const showTime = width >= 7 + roleW + modelW + 8
+  const stepW = Math.max(0, Math.min(STEP_W - modelW, width - 7 - roleW - modelW - (showTime ? 8 : 1)))
+  // 기존 도구/토큰 열 기준은 유지하고 단계 열의 여유 폭에서 모델 칸을 확보한다.
+  const base = 5 + 2 + ROLE_W + 1 + STEP_W + 7
   const cols = { tools: width >= base + 8, tokens: width >= base + 14, last: width >= base + 26 }
 
   const row = (r: Run, branch: string) => {
@@ -1115,15 +1135,20 @@ export const agentLines = (snap: Snapshot | null, runs: Run[], now: number, expa
     push([
       { text: `  ${branch} `, tone: 'dim' },
       { text: `${sym} `, tone },
-      { text: pad(r.role, ROLE_W), bold: true },
-      { text: ` ${pad(step, STEP_W)}`, tone: r.task ? 'plain' : 'warn' },
-      { text: padL(fmtDur((r.endedMs ?? now) - r.startedMs), 7), tone: 'dim' },
+      { text: pad(r.role, roleW), bold: true },
+      { text: ' ' + pad(agentModelLabel(r, wideModel), modelW - 1), tone: 'info' },
+      ...(stepW > 0 ? [{ text: ` ${pad(step, stepW)}`, tone: (r.task ? 'plain' : 'warn') as Tone }] : showTime ? [{ text: ' ' }] : []),
+      ...(showTime ? [{ text: padL(fmtDur((r.endedMs ?? now) - r.startedMs), 7), tone: 'dim' as Tone }] : []),
       ...(cols.tools ? [{ text: padL(`도구 ${r.tools}`, 8), tone: (r.errors ? 'warn' : 'dim') as Tone }] : []),
       ...(cols.tokens ? [{ text: padL(r.tokens !== null ? `${Math.round(r.tokens / 1000)}k` : '-', 6), tone: 'dim' as Tone }] : []),
       ...(cols.last ? [{ text: `  ${r.lastTool || ''}${r.errors ? ` · 오류 ${r.errors}` : ''}`, tone: 'dim' as Tone }] : []),
     ])
     if (expanded === r.agentId) {
       push(kv('       id', r.agentId))
+      if (r.model || r.requestedModel) {
+        wrapText(redact(stripControl(r.model || '미확인')), Math.max(8, width - 15), 5).forEach((v, i) => push(kv(i ? '            ' : '       모델', v)))
+        if (r.requestedModel && r.requestedModel !== r.model) wrapText(redact(stripControl(r.requestedModel)), Math.max(8, width - 15), 5).forEach((v, i) => push(kv(i ? '            ' : '       요청', v)))
+      }
       push(kv('       폴더', r.cwd || '-'))
       const t = r.task ? snap?.tasks.find(x => x.id === r.task) : undefined
       if (t) {
