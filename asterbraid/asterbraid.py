@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 from datetime import datetime
@@ -33,7 +34,62 @@ PROJECT_OWNED = {".claude/settings.json", ".claude/hooks/verify.config.json", ".
 SKIP_PARTS = {"__pycache__", "node_modules", "worktrees"}
 BACKUP = ".claude/asterbraid.backup"
 BACKUPS_KEPT = 3
-GITIGNORE = [".claude/settings.local.json", ".claude/worktrees/", ".playwright-cli/", BACKUP + "/"]
+MODEL_AGENTS = tuple(".claude/agents/" + r + ".md" for r in
+                     ("implementer", "verifier", "architect", "researcher", "designer", "asterbraid-explore"))
+GITIGNORE = [".claude/settings.local.json", ".claude/worktrees/", ".playwright-cli/", BACKUP + "/"] + [
+    "/" + rel for rel in MODEL_AGENTS
+]
+MODEL_NAMES = (b"haiku", b"sonnet", b"opus", b"fable")
+
+
+def model_parts(data):
+    front = re.match(rb"\A---\r?\n(.*?)^---[ \t]*\r?(?:\n|$)", data, re.M | re.S)
+    if front:
+        matches = list(re.finditer(rb"^model:[ \t]*(haiku|sonnet|opus|fable)[ \t]*\r?$", front.group(1), re.M))
+        if len(matches) == 1 and len(re.findall(rb"^model[ \t]*:", front.group(1), re.M)) == 1:
+            m = matches[0]
+            a, b = front.start(1) + m.start(1), front.start(1) + m.end(1)
+            return data[:a], data[a:b], data[b:]
+    return None
+
+
+def model_variants(data):
+    parts = model_parts(data)
+    if not parts:
+        return []
+    before, _, after = parts
+    return [before + model + after for model in MODEL_NAMES]
+
+
+def model_only_change(dst, src):
+    current, template = model_parts(dst.read_bytes().replace(b"\r\n", b"\n")), model_parts(src.read_bytes().replace(b"\r\n", b"\n"))
+    return bool(current and template and current[::2] == template[::2] and
+                (dst.name != "architect.md" or current[1] == b"fable"))
+
+
+def model_matches_lock(dst, recorded):
+    for candidate in model_variants(dst.read_bytes().replace(b"\r\n", b"\n")):
+        if recorded in (hashlib.sha256(candidate).hexdigest(), hashlib.sha256(candidate.replace(b"\n", b"\r\n")).hexdigest()):
+            return True
+    return False
+
+
+def tracked_model_agents(target):
+    try:
+        result = subprocess.run(["git", "-C", str(target), "ls-files", "--", *MODEL_AGENTS],
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+        return result.stdout.splitlines() if result.returncode == 0 else []
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+
+
+def migration_notice(target):
+    tracked = tracked_model_agents(target)
+    if tracked:
+        print("\n모델 파일은 아직 Git 추적 중이다. 아래 파일만 인덱스에서 제거하고 삭제를 커밋한다(실제 파일은 유지된다).")
+        print("git rm --cached -- " + " ".join(tracked))
+        print("git add .gitignore && git commit -m \"chore: keep agent model files local\"")
+        print("모델 탭은 이 작업 전까지 파일 수정을 거부한다. 다른 브랜치/새 체크아웃에서는 install/update로 파일을 복원한다.")
 
 
 class Refused(Exception):
@@ -151,6 +207,17 @@ def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
             continue
         cur = sha(dst)
         if cur == new:
+            files[rel] = new
+        elif rel in MODEL_AGENTS and model_only_change(dst, src):
+            # A local model selection is not a template conflict.
+            files[rel] = new
+        elif rel in MODEL_AGENTS and rel in old and model_matches_lock(dst, old[rel]) and model_parts(src.read_bytes()):
+            # Preserve model while updating the rest of an unmodified agent definition.
+            before, default, after = model_parts(src.read_bytes())
+            chosen = model_parts(dst.read_bytes())[1]
+            if rel.endswith("/architect.md"):
+                chosen = default
+            acts.append(("write", rel, "새 버전(로컬 모델 유지)", (before + chosen + after).decode("utf-8")))
             files[rel] = new
         elif rel in old and matches_lock(dst, old[rel]):
             acts.append(("copy", rel, "새 버전"))
@@ -304,7 +371,7 @@ def check(target: Path) -> int:
         dst = target / rel
         if not dst.is_file():
             bad.append(f"없다: {rel}")
-        elif sha(dst) != sha(src):
+        elif sha(dst) != sha(src) and not (rel in MODEL_AGENTS and model_only_change(dst, src)):
             bad.append(f"템플릿과 다르다: {rel}")
     try:
         s = json.loads((target / ".claude/settings.json").read_text(encoding="utf-8"))
@@ -327,6 +394,10 @@ def check(target: Path) -> int:
     cm = (target / "CLAUDE.md").read_text(encoding="utf-8") if (target / "CLAUDE.md").is_file() else ""
     if IMPORT not in cm:
         bad.append(f"CLAUDE.md에 `{IMPORT}`가 없다")
+    tracked = tracked_model_agents(target)
+    if tracked:
+        bad.append("모델 파일이 Git 추적 중이다: " + ", ".join(tracked))
+        migration_notice(target)
     for line in bad:
         print(f"✗ {line}")
     for line in tool_warnings():
@@ -407,6 +478,7 @@ def main() -> int:
     except Refused as e:
         print(f"[asterbraid] 거부: {e}", file=sys.stderr)
         return 2
+    migration_notice(target)
     print("\n적용했다. 다음: Claude 세션을 다시 열고(새 Hook·에이전트·Mod를 읽는다) `claude --agent manager`로 시작한다")
     if a.mode == "update" and acts:
         print("업데이트한 하네스 파일을 통합 브랜치에 커밋한다(예: `git add .claude CLAUDE.md .gitignore` → `git commit -m \"chore: asterbraid update\"`).\n"
