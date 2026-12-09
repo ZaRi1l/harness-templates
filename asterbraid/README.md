@@ -397,6 +397,18 @@ python .claude/hooks/finalize.py --target main --apply   # 사용자 승인 하�
 
 ## 서브에이전트 모델 설정
 
-관제 Pane의 9번 모델 탭 또는 `/asterbraid models`에서 절약·균형·고성능·기존 기본값 복원 및 역할별 모델을 선택한다. 설정은 프로젝트 경로별 Mod 영구 저장소에 남고 새로운 서브에이전트 실행부터 적용된다. 실행 중이거나 재개되는 에이전트는 바꾸지 않는다. Architect는 Fable 고정, Implementer와 Verifier는 서로 다른 별칭만 허용한다. 기존 기본값은 Opus/Sonnet/Fable/Sonnet/Sonnet/Haiku(구현/검증/설계/조사/디자인/Explore)이며 Mod가 활성화된 동안 Manager의 저위험 모델 지정보다 우선한다. Manager 모델은 Claude Code `/model`에서 바꾼다. 표시되는 실행 모델은 Claude Code가 보고한 값이며 OmniRoute 뒤의 실제 모델이나 비용을 보장하지 않는다. Effort와 사용자 지정 모델 ID는 변경하지 않는다.
+관제 Pane의 9번 모델 탭 또는 `/asterbraid models`에서 절약·균형·고성능·기존 기본값 복원 및 역할별 모델을 선택한다. 설정은 Python `.claude/hooks/model_config.py`가 `.claude/agents/*.md`의 YAML `model` 항목만 수정해 저장한다. Mod는 파일을 읽고, spawn Hook은 실행 모델을 관측할 뿐 덮어쓰지 않는다. Claude Code의 에이전트 파일 갱신이 반영된 뒤 새 실행부터 적용된다. 실행 중이거나 재개되는 에이전트는 바꾸지 않는다. Architect는 Fable 고정, Implementer와 Verifier는 서로 다른 별칭만 허용한다. 기존 기본값은 Opus/Sonnet/Fable/Sonnet/Sonnet/Haiku(구현/검증/설계/조사/디자인/Explore)이며 Manager는 저위험 작업도 model 인수를 지정하지 않는다. 내장 Explore 대신 읽기 전용 `asterbraid-explore.md`를 사용한다. Manager 모델은 Claude Code `/model`에서 바꾼다. 표시되는 실행 모델은 Claude Code가 보고한 값이며 OmniRoute 뒤의 실제 모델이나 비용을 보장하지 않는다. Effort와 사용자 지정 모델 ID는 변경하지 않는다.
 
 에이전트 탭(3번)에서도 역할 옆에 Claude Code가 보고한 모델을 표시한다. 넓으면 전체 모델명, 좁으면 HAI/SON/OPU/FAB로 축약한다. 요청만 관측된 경우 `~`, 기존 미확인 기록은 `?`로 구분한다. 일반 너비에서 단계명과 팀원 대기 상태를 유지하고, 공간이 부족하면 마지막 도구·토큰·도구 수 순으로 생략한다.
+
+### 모델 파일의 Git 관리 (기존 설치 마이그레이션)
+
+설치기는 모델 변경 대상 6개 MD만 루트 `.gitignore`에 추가한다(Manager와 다른 에이전트는 제외). 템플릿 저장소의 원본은 계속 추적된다. 이미 추적된 프로젝트에서는 update 뒤 안내에 따라 **메인 체크아웃/통합 브랜치에서** 다음을 실행하고, 하네스 변경과 함께 커밋한다. 모델 버튼은 추적 중이거나 무시되지 않은 파일의 수정을 거부한다.
+
+```sh
+git rm --cached -- .claude/agents/implementer.md .claude/agents/verifier.md .claude/agents/architect.md .claude/agents/researcher.md .claude/agents/designer.md
+git add .gitignore
+git commit -m "chore: keep agent model files local"
+```
+
+실제 MD는 삭제되지 않는다. 이미 추적된 파일만 대상으로 한다(새 Explore 파일은 설치 시 무시된다). 다른 브랜치에서 추적 삭제를 반영하기 전에는 브랜치 전환에 주의하고, 새 클론/다른 PC에서는 install 또는 update로 로컬 파일을 복원한다. 기존 로컬 모델 값만 변경된 경우 update는 이를 보존하고 다른 프롬프트 수정은 기존 충돌 정책을 따른다. 모델 탭의 기존 Mod 저장값은 자동 이관하지 않으므로 원하는 프리셋을 다시 선택한다. 모델 설정 파일은 프로젝트 Git 이력에 포함되지 않으며 각 설치 환경에서 관리한다.
