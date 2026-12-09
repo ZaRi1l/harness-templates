@@ -153,11 +153,13 @@ export type Run = {
   failStreak: number
   tokens: number | null
   cwd: string
+  requestedModel?: string | null
+  model?: string | null
 }
 
 export type Activity = { atMs: number; level: 'info' | 'warn' | 'error'; source: 'mod' | 'agent' | 'tool'; task: string | null; text: string }
 
-export type Tab = 'overview' | 'tasks' | 'agents' | 'decisions' | 'git' | 'activity' | 'commands' | 'backlog'
+export type Tab = 'overview' | 'tasks' | 'agents' | 'decisions' | 'git' | 'activity' | 'commands' | 'backlog' | 'models'
 export interface BacklogItem { item: string; kind: string; source: string }
 export type TaskMode = 'list' | 'timeline'
 export type Layout = 'auto' | 'mini' | 'compact' | 'wide'
