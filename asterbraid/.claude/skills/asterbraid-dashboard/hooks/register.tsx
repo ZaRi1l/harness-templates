@@ -1,11 +1,12 @@
 // asterbraid-dashboard: sched.py가 쓴 읽기 전용 스냅샷과 이 세션에서 관측한 에이전트 이벤트를 보여 준다.
-// 원칙: 관찰 Hook은 next(e)의 결과를 그대로 돌려준다. 작업 상태는 사용자가 직접 누르거나 입력한 행동만
+// 원칙: 모델 정책을 적용하는 agent.spawn 외의 관찰 Hook은 next(e)의 결과를 그대로 돌려준다. 작업 상태는 사용자가 직접 누르거나 입력한 행동만
 // sched.py 명령(argv, 셸 없음)으로 바꾼다. 렌더링 중에는 파일·프로세스를 건드리지 않는다.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Activity, Decision, DecisionMode, DocView, Palette, Run, SnapMeta, Snapshot, Tab, TaskTokens, Usage, View } from '../types'
 import * as C from './core'
+import * as M from './model-policy'
 
 const PANE = 'asterbraid'
 const TITLE = 'AsterBraid'
@@ -451,6 +452,31 @@ async function openDoc($: EngineInterface, task: string, rel: string) {
   return set({ task, path: rel, lines: all.slice(0, DOC_LINES), more: Math.max(0, all.length - DOC_LINES), error: null })
 }
 
+async function readModels($: EngineInterface, root: string): Promise<M.Policy> {
+  return M.normalize(await $.store.get(M.key(root)))
+}
+
+async function saveModels($: EngineInterface, root: string, edit: (p: M.Policy) => M.Policy): Promise<string> {
+  if (!cfg.allowActions) return '읽기 전용 설정이다'
+  const lock = M.key(root)
+  if (inflight.has(lock)) return '모델 설정을 저장하는 중이다'
+  inflight.add(lock)
+  try {
+    if ((await read($, metaA)).root !== root) throw new Error('프로젝트가 바뀌었다')
+    const policy = edit(await readModels($, root))
+    await $.store.set(lock, policy)
+    const message = '모델 설정 저장 · 다음 새 에이전트부터 적용'
+    await setView($, v => ({ ...v, lastAction: message }))
+    return message
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    await setView($, v => ({ ...v, lastAction: '✗ ' + message }))
+    return message
+  } finally {
+    inflight.delete(lock)
+  }
+}
+
 function setView($: EngineInterface, fn: (v: View) => View) {
   return update($, viewA, v => fn(normalizeView(v)))
 }
@@ -463,7 +489,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'asterbraid',
-      description: 'AsterBraid 관제 Pane과 미리보기: open|close|status|agents|queue|timeline|git|decisions|metrics|errors|backlog|preview|refresh|help',
+      description: 'AsterBraid 관제 Pane과 미리보기: open|close|status|agents|queue|timeline|git|decisions|metrics|errors|backlog|models|preview|refresh|help',
       argumentHint: '[open|close|<탭>|preview [ID [vN]]|refresh|away|back|rate N|help]',
       immediate: true,
     })
@@ -495,10 +521,14 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // ---------------------------------------------------------------- 관찰 (결과를 바꾸지 않는다)
+  // ---------------------------------------------------------------- 관찰 (agent.spawn의 모델 정책만 예외)
 
   on('agent.spawn', async ($, e, next) => {
-    const started = await next(e)
+    const root = (await read($, metaA)).root
+    // 이미 존재하는 에이전트의 재개/포크에는 모델 변경을 시도하지 않는다.
+    const model = root && !e.resume && !e.fork && M.isRole(e.subagentType)
+      ? M.requested(await readModels($, root), e.subagentType) : undefined
+    const started = await next(model ? { ...e, model } : e)
     try {
       ensureTimer($)
       // agentId가 없으면 팀원 주소로 대신 잇는다(자기 터미널 Pane에서 도는 팀원은 주소가 곧 id다)
@@ -514,7 +544,8 @@ export const register: Register = (on, options) => {
           : {
               agentId: id, role: e.subagentType, description: C.fit(C.redact(C.stripControl(e.description ?? '')), 80),
               task: mk?.task ?? null, pool: mk?.pool ?? null, attempt: mk?.attempt ?? null, status: 'running', startedMs: now,
-              endedMs: null, tools: 0, lastTool: '', errors: 0, lastActiveMs: now, failStreak: 0, tokens: null, cwd: e.cwd ?? '',
+              endedMs: null, tools: 0, lastTool: '', errors: 0, lastActiveMs: now, failStreak: 0, tokens: null, cwd: e.cwd ?? '', requestedModel: model ?? e.model ?? null,
+              model: started.model ?? null,
             }
         await update($, runsA, list => C.upsertRun(C.listOf<Run>(list), run))
         log('info', 'agent', run.task, `${run.role} ${known ? '재개' : '시작'}${mk ? ` (${mk.pool} #${mk.attempt})` : ' · 미연결'}`, now)
@@ -634,6 +665,7 @@ export const register: Register = (on, options) => {
       read($, snapA), read($, metaA), read($, runsA), read($, activityA), read($, viewA), read($, usageA), read($, docA), $.clock.now(),
     ])
     const view = normalizeView(view0)
+    const modelPolicy = view.tab === 'models' && meta.root ? await readModels($, meta.root).catch(() => null) : null
     // 6-1: 글자는 세 단계(제목 = section 구분선, 본문 = plain, 설명 = dim)만 쓴다. 색은 core의 표 한 곳에서 온다(4-15 밤하늘)
     const pal = paletteOf(view)
     const toneP = (t: C.Tone) => ({ color: toneColor(pal, t), dimColor: toneDim(pal, t) })
@@ -992,6 +1024,38 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
+    const modelsTab = () => {
+      const root = meta.root
+      const policy = modelPolicy
+      if (!root || !policy) return <Text {...dimP}>모델 설정을 읽을 수 없다. /asterbraid refresh</Text>
+      return (
+        <Box flexDirection="column">
+          {line(C.section('서브에이전트 모델', W))}
+          <Text {...plainP}>현재 프리셋: {policy.preset === 'custom' ? '사용자 지정' : M.LABELS[policy.preset]}</Text>
+          {can && <Box flexWrap="wrap" columnGap={1}>
+            {M.PRESETS.map(p => <Button key={`model-preset-${p}`} label={M.LABELS[p]}
+              variant={policy.preset === p ? 'primary' : undefined}
+              onPress={() => saveModels($, root, () => M.preset(p))} />)}
+          </Box>}
+          {M.ROLES.map(role => (
+            <Box key={`model-role-${role}`} flexDirection="column">
+              {can && role !== 'architect'
+                ? <Select key={`model-${role}`} label={role} value={policy.models[role]}
+                    options={M.MODELS.map(m => ({ value: m, label: m }))}
+                    onSelect={m => { if (M.isModel(m)) void saveModels($, root, p => M.change(p, role, m)) }} />
+                : <Text {...plainP}>{role}: {policy.models[role]}{role === 'architect' ? ' (고정)' : ''}</Text>}
+            </Box>
+          ))}
+          <Text {...dimP} wrap="wrap">Implementer와 Verifier는 다른 모델 별칭을 사용한다. 새 에이전트부터 적용되며 기존 실행은 그대로다.</Text>
+          <Text {...dimP} wrap="wrap">Manager는 메인 세션의 /model로 변경한다. OmniRoute의 실제 모델은 여기서 확인할 수 없다.</Text>
+          {!can && <Text {...dimP}>읽기 전용 설정</Text>}
+          {line(C.section('실행 모델 (Claude Code 보고)', W))}
+          {runs.filter(r => r.status === 'running' || r.status === 'idle').map(r =>
+            <Text key={`model-run-${r.agentId}`} {...plainP} wrap="wrap">{r.role}: 요청 {r.requestedModel ?? '미확인'} / 실행 {r.model ?? '미확인'}</Text>)}
+        </Box>
+      )
+    }
+
     const errors = () => (
       <Box flexDirection="column">
         <Button key="errors-only" label={view.errorsOnly ? '전체 보기' : '오류·경고만'} onPress={() => setView($, v => ({ ...v, errorsOnly: !v.errorsOnly }))} />
@@ -1025,6 +1089,8 @@ export const register: Register = (on, options) => {
           return commands()
         case 'backlog':
           return lines(C.backlogLines(snap, width))
+        case 'models':
+          return modelsTab()
       }
     }
 
@@ -1043,7 +1109,7 @@ export const register: Register = (on, options) => {
     const footer = view.lastAction ? <Text {...dimP} wrap="wrap">{view.lastAction}</Text> : null // 경로를 자르지 않는다
 
     // 넓은 자리에서는 표 위주 탭 옆에 에이전트 목록을 붙인다. 버튼이 많은 탭은 한 줄로 쓴다
-    if (layout === 'wide' && view.tab !== 'commands' && view.tab !== 'decisions') {
+    if (layout === 'wide' && view.tab !== 'commands' && view.tab !== 'decisions' && view.tab !== 'models') {
       const left = Math.floor(W * 0.62)
       const right = W - left - 2
       return (
