@@ -303,7 +303,7 @@ test('marker가 있는 에이전트만 작업에 연결한다', async ($, on) =>
   await spawn($, '아무 지시', 'Explore', '탐색')
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'tab-agents' })
-  expect(await ui.find({ type: 'Text', text: /implementer\s+구현/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /implementer\s+\[OPU\]\s+구현/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /미연결/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /실행이 관측되지 않은/ })).toBeUndefined()
   await ui.unmount()
@@ -516,7 +516,7 @@ test('같은 marker로 띄운 verifier 두 개가 모두 그려진다', async ($
   await spawn($, '[auto-task id=API pool=verify attempt=1]\n보안 검증', 'verifier', '보안 검증')
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'tab-agents' })
-  const heads = await ui.findAll({ type: 'Text', text: /verifier\s+검증/ })
+  const heads = await ui.findAll({ type: 'Text', text: /verifier\s+\[SON\]\s+검증/ })
   expect(heads.length).toBe(2)
   await ui.unmount()
 })
@@ -527,7 +527,7 @@ test('agentId 없이 팀원 주소만 돌려주는 실행도 기록한다', asyn
   await spawn($, '[auto-task id=API pool=verify attempt=1]\n보안 검증', 'verifier', '보안 검증')
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'tab-agents' })
-  expect(await ui.find({ type: 'Text', text: /verifier\s+검증/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /verifier\s+\[SON\]\s+검증/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -548,8 +548,8 @@ test('에이전트 탭: 작업별로 묶고, 대기 팀원은 작업 아래에 �
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'tab-agents' })
   expect(await ui.find({ type: 'Text', text: /실행 중 1/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /implementer\s+구현/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /designer\s+미리보기 \(팀원 대기\)/ })).toBeDefined() // UI가 아직 승인 대기라 다시 쓰일 수 있다
+  expect(await ui.find({ type: 'Text', text: /implementer\s+\[OPU\]\s+구현/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /designer\s+\[SON\]\s+미리보기 \(팀원 대기\)/ })).toBeDefined() // UI가 아직 승인 대기라 다시 쓰일 수 있다
   expect(await ui.find({ type: 'Text', text: /UI\s+승인/ })).toBeDefined()
   await ui.unmount()
 })
@@ -1034,7 +1034,7 @@ test('e2e9: 서브에이전트의 turn.complete가 오면 Pane의 실행 수에�
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'tab-agents' })
   expect(await ui.find({ type: 'Text', text: /실행 중 1 · / })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /verifier\s+설계 검토 \(팀원 대기\)/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /verifier\s+\[SON\]\s+설계 검토 \(팀원 대기\)/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1273,4 +1273,20 @@ test('에이전트 탭: 모델 프리셋으로 시작한 에이전트의 실제 
   await ui.press({ key: 'tab-agents' })
   expect(await ui.find({ type: 'Text', text: /\[HAI\]/ })).toBeDefined()
   await ui.unmount()
+})
+
+test('모델 열이 있어도 일반 Pane에서 대기 상태와 토큰을 온전히 보존한다', async () => {
+  const snap = { ...SNAP, tasks: [task({ id: 'A', state: 'IMPLEMENTING' })] }
+  const agents = [
+    run({ agentId: 'v', role: 'verifier', task: 'A', pool: 'review', model: 'sonnet', status: 'idle', tools: 34, tokens: 53_000 }),
+    run({ agentId: 'i', role: 'implementer', task: 'A', pool: 'implement', model: 'opus', tools: 12, tokens: 21_000 }),
+  ]
+  for (const w of [72, 90, 100]) {
+    const lines = C.agentLines(snap, agents, 600_000, null, true, w).map(l => l.map(s => s.text).join(''))
+    const review = lines.find(l => l.includes('verifier')) ?? ''
+    expect(review).toContain('설계 검토 (팀원 대기)')
+    expect(review).toContain(w < 90 ? '[SON]' : '[Sonnet]')
+    expect(review).toContain('53k')
+    expect(lines.some(l => l.includes('implementer') && l.includes('21k'))).toBe(true)
+  }
 })
