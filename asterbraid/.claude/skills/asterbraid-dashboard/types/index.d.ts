@@ -189,10 +189,13 @@ export type View = {
   lastAction: string | null
 }
 
+export type AgentModel = 'haiku' | 'sonnet' | 'opus' | 'fable'
+export type AgentModels = Record<'implementer' | 'verifier' | 'architect' | 'researcher' | 'designer' | 'Explore', AgentModel>
+
 export type ModelEdit = {
   root: string
-  draft: import('../hooks/model-policy').Models | null
-  baseline: import('../hooks/model-policy').Models | null
+  draft: AgentModels | null
+  baseline: AgentModels | null
   phase: 'idle' | 'saving' | 'error' | 'saved'
   message: string
 }

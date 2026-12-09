@@ -460,7 +460,7 @@ async function readModels($: EngineInterface, root: string): Promise<M.Policy> {
 
 async function editModels($: EngineInterface, root: string, saved: M.Models, edit: (draft: M.Models) => M.Models) {
   if (!cfg.allowActions || (await read($, metaA)).root !== root) return
-  await update($, modelEditA, old => {
+  await update($, modelEditA, (old): ModelEdit => {
     const current = old.root === root ? old : EMPTY_MODEL_EDIT
     if (current.phase === 'saving') return current
     const baseline = current.baseline ?? saved
@@ -471,7 +471,7 @@ async function editModels($: EngineInterface, root: string, saved: M.Models, edi
 
 async function discardModels($: EngineInterface, root: string) {
   if (!cfg.allowActions) return
-  await update($, modelEditA, old => old.root === root && old.phase !== 'saving' ? { ...EMPTY_MODEL_EDIT, root } : old)
+  await update($, modelEditA, (old): ModelEdit => old.root === root && old.phase !== 'saving' ? { ...EMPTY_MODEL_EDIT, root } : old)
 }
 
 async function saveModels($: EngineInterface, root: string): Promise<void> {
@@ -485,7 +485,7 @@ async function saveModels($: EngineInterface, root: string): Promise<void> {
     const draft = edit.draft
     if (!M.validModels(draft)) throw new Error('Implementer와 Verifier는 서로 다른 모델이어야 한다')
     if ((await read($, metaA)).root !== root) throw new Error('프로젝트가 바뀌었다')
-    await update($, modelEditA, old => ({ ...old, phase: 'saving', message: 'MD 파일에 적용 중…' }))
+    await update($, modelEditA, (old): ModelEdit => ({ ...old, phase: 'saving', message: 'MD 파일에 적용 중…' }))
     const [script, base] = await Promise.all([
       $.fs.stat(`${root}/.claude/hooks/model_config.py`, { resolve: true }),
       $.fs.stat(root, { resolve: true }),
@@ -497,10 +497,10 @@ async function saveModels($: EngineInterface, root: string): Promise<void> {
     if (!M.validModels(reported) || !M.sameModels(reported, draft)) throw new Error('Python 응답이 요청한 모델과 다르다. MD 파일을 확인한다')
     const actual = await readModels($, root)
     if (!M.sameModels(actual.models, draft)) throw new Error('MD 파일 재확인 실패: 변경값이 파일과 일치하지 않는다. 선택 취소 후 다시 읽는다')
-    await update($, modelEditA, old => old.root === root ? { ...EMPTY_MODEL_EDIT, root, phase: 'saved', message: '적용 완료 · MD 파일 재확인 성공' } : old)
+    await update($, modelEditA, (old): ModelEdit => old.root === root ? { ...EMPTY_MODEL_EDIT, root, phase: 'saved', message: '적용 완료 · MD 파일 재확인 성공' } : old)
   } catch (err) {
     const message = C.fit(C.redact(C.stripControl(err instanceof Error ? err.message : String(err))), 800)
-    await update($, modelEditA, old => old.root === root ? { ...old, phase: 'error', message: '적용 실패: ' + message } : old)
+    await update($, modelEditA, (old): ModelEdit => old.root === root ? { ...old, phase: 'error', message: '적용 실패: ' + message } : old)
   } finally {
     inflight.delete(lock)
   }
