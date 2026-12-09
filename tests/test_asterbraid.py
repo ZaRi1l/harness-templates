@@ -1719,7 +1719,7 @@ class TestModelFileConfig(unittest.TestCase):
     setUp = TestInstaller.setUp
     run_tool = TestInstaller.run_tool
     ok = TestInstaller.ok
-    def test_local_agent_model_files_preserve_git_and_update(self):
+    def test_tracked_agent_model_files_and_update(self):
         import shutil
         tpl = self.tmp / "tpl"
         shutil.copytree(self.TEMPLATE, tpl)
@@ -1738,7 +1738,8 @@ class TestModelFileConfig(unittest.TestCase):
         before = imp.read_bytes()
         self.assertEqual(model("preset", "economy").returncode, 0)
         self.assertEqual(imp.read_bytes(), before.replace(b"model: opus", b"model: haiku", 1))
-        self.assertEqual(git("status", "--porcelain"), "")
+        self.assertIn(".claude/agents/implementer.md", git("ls-files", "--", ".claude/agents"))
+        self.assertIn(".claude/agents/implementer.md", git("status", "--porcelain"))
         self.assertEqual(model("set", "verifier", "haiku").returncode, 2)
         self.assertEqual(model("set", "architect", "opus").returncode, 0)
         architect = self.target / ".claude/agents/architect.md"
@@ -1752,7 +1753,7 @@ class TestModelFileConfig(unittest.TestCase):
         self.assertEqual(model("apply", json.dumps(current), "--expected", json.dumps(current)).returncode, 2)
         self.assertEqual(model("apply", json.dumps(dict(desired, verifier="sonnet"))).returncode, 2)
         self.assertEqual(json.loads(model("status").stdout), desired)
-        self.assertEqual(git("status", "--porcelain"), "")
+        self.assertIn(".claude/agents/architect.md", git("status", "--porcelain"))
         self.assertEqual(model("set", "implementer", "opus").returncode, 0)
         self.assertEqual(model("set", "verifier", "sonnet").returncode, 0)
         self.assertEqual(model("set", "implementer", "haiku").returncode, 0)
@@ -1765,10 +1766,40 @@ class TestModelFileConfig(unittest.TestCase):
         self.assertTrue(imp.read_text(encoding="utf-8").endswith("New prompt\n"))
         self.assertIn(b"model: sonnet", architect.read_bytes())
         self.ok("check", str(self.target), template=tpl)
-        git("add", "-f", ".claude/agents/implementer.md")
-        snapshot = imp.read_bytes()
-        self.assertEqual(model("preset", "balanced").returncode, 2)
-        self.assertEqual(imp.read_bytes(), snapshot)
+        self.assertEqual(model("preset", "balanced").returncode, 0)
+        self.assertIn(b"model: sonnet", imp.read_bytes())
+        # Model edits stay visible to Git and are never staged or committed by the editor.
+        self.assertEqual(git("diff", "--cached", "--name-only"), "")
+        git("add", ".claude/agents", ".claude/asterbraid.lock.json")
+        git("commit", "-m", "model config")
+        self.assertEqual(git("status", "--porcelain"), "")
+        # A clone receives the tracked agent definitions without a separate install.
+        clone = self.tmp / "clone"
+        subprocess.run(["git", "clone", str(self.target), str(clone)], capture_output=True, check=True)
+        self.assertEqual((clone / ".claude/agents/implementer.md").read_bytes(), imp.read_bytes())
+
+    def test_update_retires_old_ignore_rules_without_changing_other_rules(self):
+        self.ok("install", str(self.target), "--yes")
+        gi = self.target / ".gitignore"
+        agents = ("implementer", "verifier", "architect", "researcher", "designer", "asterbraid-explore")
+        old = "".join("/.claude/agents/" + role + ".md\n" for role in agents)
+        with gi.open("a", encoding="utf-8") as out:
+            out.write("# my rules\nnode_modules/\n" + old)
+        subprocess.run(["git", "init", str(self.target)], capture_output=True, check=True)
+        imp = self.target / ".claude/agents/implementer.md"
+        original = imp.read_bytes()
+        plan = self.ok("update", str(self.target))
+        self.assertIn("Git 추적 복원", plan)
+        self.assertIn(old, gi.read_text(encoding="utf-8"))
+        self.ok("update", str(self.target), "--yes")
+        self.assertEqual(imp.read_bytes(), original)
+        self.assertIn("# my rules\nnode_modules/\n", gi.read_text(encoding="utf-8"))
+        for role in agents:
+            rel = ".claude/agents/" + role + ".md"
+            self.assertNotIn("/" + rel, gi.read_text(encoding="utf-8").splitlines())
+            r = subprocess.run(["git", "-C", str(self.target), "check-ignore", "--quiet", "--", rel])
+            self.assertEqual(r.returncode, 1)
+        self.ok("check", str(self.target))
 
 
 if __name__ == "__main__":

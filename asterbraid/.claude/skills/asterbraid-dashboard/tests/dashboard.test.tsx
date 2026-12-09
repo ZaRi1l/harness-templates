@@ -232,7 +232,7 @@ const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boole
     if (idx >= 0) {
       const [cmd, payload] = e.argv.slice(idx + 1)
       if (cmd === 'apply') {
-        if (opts.modelWriteFails) return { value: { exitCode: 2, stdout: '', stderr: 'Git 추적 중인 에이전트 파일', isStdoutTruncated: false, isStderrTruncated: false } }
+        if (opts.modelWriteFails) return { value: { exitCode: 2, stdout: '', stderr: 'MD 파일 접근 거부', isStdoutTruncated: false, isStderrTruncated: false } }
         const models = JSON.parse(payload ?? '{}') as M.Models
         if (!opts.modelNoWrite) agentPolicy = M.policyFor(models)
         return { value: { exitCode: 0, stdout: JSON.stringify(models), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -1267,7 +1267,7 @@ test('모델 탭: Python 오류가 탭에 보이고 미적용 선택을 유지�
   await ui.press({ key: 'tab-models' })
   await ui.press({ key: 'model-preset-economy' })
   await ui.press({ key: 'model-apply' })
-  expect(await ui.find({ type: 'Text', text: /적용 실패: Git 추적 중인 에이전트 파일/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /적용 실패: MD 파일 접근 거부/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /절약 · 미적용/ })).toBeDefined()
   expect((await spawn($, '구현', 'implementer', 'unchanged')).model).toBe('opus')
   await ui.press({ key: 'model-discard' })

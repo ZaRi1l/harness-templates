@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from sched_store import Busy, FileLock, Refused, git, main_root, run_git, state_dir
+from sched_store import Busy, FileLock, Refused, main_root, state_dir
 
 ROLES = ("implementer", "verifier", "architect", "researcher", "designer", "Explore")
 FILES = {r: ".claude/agents/" + ("asterbraid-explore" if r == "Explore" else r) + ".md" for r in ROLES}
@@ -68,17 +68,6 @@ def agent_paths(root):
     return result
 
 
-def local_only(root):
-    rels = list(FILES.values())
-    tracked = git(root, "ls-files", "--", *rels)
-    if tracked:
-        raise Refused("Git 추적 중인 에이전트 파일이 있다. update 안내에 따라 git rm --cached 후 커밋한다: " + tracked.replace("\n", ", "))
-    for rel in rels:
-        code, _ = run_git(root, "check-ignore", "--quiet", "--", rel)
-        if code:
-            raise Refused(f"{rel}: .gitignore에 없다. asterbraid.py update를 실행한다")
-
-
 def atomic_bytes(path, data):
     fd, name = tempfile.mkstemp(prefix=".asterbraid-model-", suffix=".tmp", dir=str(path.parent))
     try:
@@ -105,7 +94,6 @@ def configure(root, command, value=None, model=None):
         current = {r: get_model(data) for r, data in originals.items()}
         if command == "status":
             return current
-        local_only(root)
         if command == "preset":
             models = dict(PRESETS[value])
         elif command == "apply":

@@ -4,7 +4,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, Decision, DecisionMode, DocView, Palette, Run, SnapMeta, Snapshot, Tab, TaskTokens, Usage, View } from '../types'
+import type { Activity, Decision, DecisionMode, DocView, ModelEdit, Palette, Run, SnapMeta, Snapshot, Tab, TaskTokens, Usage, View } from '../types'
 import * as C from './core'
 import * as M from './model-policy'
 
@@ -19,7 +19,6 @@ const activityA = atom({ plugin: 'asterbraid-dashboard', key: 'activity' } as co
 const viewA = atom({ plugin: 'asterbraid-dashboard', key: 'view' } as const, C.DEFAULT_VIEW, { shape: 'view-4' })
 const usageA = atom({ plugin: 'asterbraid-dashboard', key: 'usage' } as const, { costUsd: null, contextPct: null } as Usage, { shape: 'usage-1' })
 const docA = atom({ plugin: 'asterbraid-dashboard', key: 'doc' } as const, null as DocView | null, { shape: 'doc-1' })
-type ModelEdit = { root: string; draft: M.Models | null; baseline: M.Models | null; phase: 'idle' | 'saving' | 'error' | 'saved'; message: string }
 const EMPTY_MODEL_EDIT: ModelEdit = { root: '', draft: null, baseline: null, phase: 'idle', message: '' }
 const modelEditA = atom({ plugin: 'asterbraid-dashboard', key: 'modelEdit' } as const, EMPTY_MODEL_EDIT, { shape: 'model-edit-1' })
 const DOC_LINES = 60
@@ -1089,7 +1088,7 @@ export const register: Register = (on, options) => {
             {dirty && valid && <Button key="model-apply" label="모델 설정 적용" variant="primary" onPress={() => saveModels($, root)} />}
             {edit.draft && <Button key="model-discard" label="선택 취소 · 파일 다시 읽기" onPress={() => discardModels($, root)} />}
           </Box>}
-          <Text {...dimP} wrap="wrap">프리셋·개별 선택은 미리보기다. 적용 버튼을 누르면 Python이 MD 파일을 수정하고 재확인한다. 기존 실행은 그대로다.</Text>
+          <Text {...dimP} wrap="wrap">프리셋·개별 선택은 미리보기다. 적용 시 MD 파일을 수정하고 재확인한다. Git 변경으로 남으므로 통합 전 사용자가 커밋한다. 기존 실행은 그대로다.</Text>
           <Text {...dimP} wrap="wrap">Manager는 메인 세션의 /model로 변경한다. OmniRoute의 실제 모델은 여기서 확인할 수 없다.</Text>
           {!can && <Text {...dimP}>읽기 전용 설정</Text>}
           {line(C.section('실행 모델 (Claude Code 보고)', W))}

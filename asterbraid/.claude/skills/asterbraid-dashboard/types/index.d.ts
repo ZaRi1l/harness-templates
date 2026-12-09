@@ -189,6 +189,14 @@ export type View = {
   lastAction: string | null
 }
 
+export type ModelEdit = {
+  root: string
+  draft: import('../hooks/model-policy').Models | null
+  baseline: import('../hooks/model-policy').Models | null
+  phase: 'idle' | 'saving' | 'error' | 'saved'
+  message: string
+}
+
 export type Usage = { costUsd: number | null; contextPct: number | null }
 
 /** Pane 안에서 연 설계·조사 문서(읽기만). */
@@ -204,6 +212,7 @@ declare module 'claude-code' {
       view: Shaped<View>
       usage: Shaped<Usage>
       doc: Shaped<DocView | null>
+      modelEdit: Shaped<ModelEdit>
     }
   }
 }

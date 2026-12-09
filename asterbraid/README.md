@@ -403,12 +403,11 @@ python .claude/hooks/finalize.py --target main --apply   # 사용자 승인 하�
 
 ### 모델 파일의 Git 관리 (기존 설치 마이그레이션)
 
-설치기는 모델 변경 대상 6개 MD만 루트 `.gitignore`에 추가한다(Manager와 다른 에이전트는 제외). 템플릿 저장소의 원본은 계속 추적된다. 이미 추적된 프로젝트에서는 update 뒤 안내에 따라 **메인 체크아웃/통합 브랜치에서** 다음을 실행하고, 하네스 변경과 함께 커밋한다. 적용 버튼은 추적 중이거나 무시되지 않은 파일의 수정을 거부하고 사유를 모델 탭에 표시한다.
+에이전트 MD는 Git으로 추적한다. 설치·업데이트 시 이전 설치기가 추가했던 6개 정확한 ignore 규칙을 제거하고, 그 외 프로젝트의 ignore 규칙은 그대로 둔다. 이미 추적 해제한 프로젝트에서는 update 후 메인 체크아웃의 통합 브랜치에서 해당 파일과 변경된 .gitignore를 다시 추가하고 커밋한다.
 
 ```sh
-git rm --cached -- .claude/agents/implementer.md .claude/agents/verifier.md .claude/agents/architect.md .claude/agents/researcher.md .claude/agents/designer.md
-git add .gitignore
-git commit -m "chore: keep agent model files local"
+git add -- .gitignore .claude/agents/implementer.md .claude/agents/verifier.md .claude/agents/architect.md .claude/agents/researcher.md .claude/agents/designer.md .claude/agents/asterbraid-explore.md
+git commit -m "chore: track AsterBraid agent definitions"
 ```
 
-실제 MD는 삭제되지 않는다. 이미 추적된 파일만 대상으로 한다(새 Explore 파일은 설치 시 무시된다). 다른 브랜치에서 추적 삭제를 반영하기 전에는 브랜치 전환에 주의하고, 새 클론/다른 PC에서는 install 또는 update로 로컬 파일을 복원한다. 기존 로컬 모델 값만 변경된 경우 update는 이를 보존하고 다른 프롬프트 수정은 기존 충돌 정책을 따른다. 모델 탭의 기존 Mod 저장값은 자동 이관하지 않으므로 원하는 프리셋을 다시 선택한다. 모델 설정 파일은 프로젝트 Git 이력에 포함되지 않으며 각 설치 환경에서 관리한다.
+모델 적용은 실제 MD에 대한 정상적인 Git 변경으로 남는다. 자동 add/commit, skip-worktree, assume-unchanged를 사용하지 않는다. 기존 통합 및 최종 반영의 clean worktree 검사는 그대로이므로 모델을 바꾼 뒤 통합 전 사용자 검토 및 커밋이 필요하다. 새 clone/worktree는 커밋한 에이전트 정의를 받는다. 설치기 update는 모델만 변경된 경우 선택값을 보존하고 다른 프롬프트 수정은 기존 충돌 정책을 따른다. 사용자 지정 ignore 규칙이 에이전트 파일을 숨기면 git check-ignore -v로 확인해 해당 규칙을 직접 조정한다.
