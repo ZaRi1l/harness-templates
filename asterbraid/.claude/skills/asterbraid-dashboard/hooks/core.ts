@@ -4,9 +4,9 @@ import type { Activity, Anomaly, AwayEntry, Decision, Layout, Palette, QueueFilt
 export type { Palette }
 
 export const SCHEMA_VERSION = 1
-export const TABS: readonly Tab[] = ['overview', 'tasks', 'agents', 'decisions', 'git', 'activity', 'commands', 'backlog']
+export const TABS: readonly Tab[] = ['overview', 'tasks', 'agents', 'decisions', 'git', 'activity', 'commands', 'backlog', 'models']
 export const TAB_LABEL: Record<Tab, string> = {
-  overview: '현황', tasks: '작업', agents: '에이전트', decisions: '승인·결정', git: '통합·지표', activity: '활동', commands: '명령', backlog: '남은 일',
+  overview: '현황', tasks: '작업', agents: '에이전트', decisions: '승인·결정', git: '통합·지표', activity: '활동', commands: '명령', backlog: '남은 일', models: '모델',
 }
 export const FILTERS: readonly QueueFilter[] = ['all', 'active', 'waiting', 'blocked', 'done']
 export const FILTER_LABEL: Record<QueueFilter, string> = { all: '전체', active: '진행', waiting: '대기', blocked: '보류', done: '완료' }
@@ -295,7 +295,7 @@ const TAB_WORDS: Record<string, [Tab, TaskMode | null]> = {
   status: ['overview', null], overview: ['overview', null], tasks: ['tasks', null], queue: ['tasks', 'list'],
   timeline: ['tasks', 'timeline'], agents: ['agents', null], decisions: ['decisions', null], git: ['git', null],
   metrics: ['git', null], errors: ['activity', null], activity: ['activity', null], commands: ['commands', null],
-  backlog: ['backlog', null], todo: ['backlog', null],
+  backlog: ['backlog', null], todo: ['backlog', null], models: ['models', null],
 }
 const version = (w: string | undefined) => {
   if (w === undefined) return null
@@ -309,6 +309,7 @@ export const HELP = [
   '/asterbraid close                 Pane만 닫는다. 개발은 계속된다',
   '/asterbraid status|tasks|agents|decisions|git|activity|commands   해당 탭 (queue·timeline·metrics·errors도 된다)',
   '/asterbraid preview [ID [vN]]     브라우저로 미리보기 대시보드 / 작업의 최신·특정 버전 열기',
+  '/asterbraid models                서브에이전트 모델·프리셋 설정',
   '/asterbraid refresh               스냅샷을 다시 만들고 읽는다',
   '/asterbraid layout auto|mini|compact|wide',
   '/asterbraid approve ID vN         사용자가 본 버전 승인 (해시를 함께 기록)',
