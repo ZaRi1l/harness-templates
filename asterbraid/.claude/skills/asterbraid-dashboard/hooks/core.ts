@@ -1119,10 +1119,11 @@ export const agentLines = (snap: Snapshot | null, runs: Run[], now: number, expa
   const modelW = wideModel ? 10 : 7 // 공백 포함, [Sonnet] / [~SON]도 들어간다
   const roleW = Math.min(ROLE_W, Math.max(8, width - 7 - modelW))
   const showTime = width >= 7 + roleW + modelW + 8
-  const stepW = Math.max(0, Math.min(STEP_W - modelW, width - 7 - roleW - modelW - (showTime ? 8 : 1)))
-  // 기존 도구/토큰 열 기준은 유지하고 단계 열의 여유 폭에서 모델 칸을 확보한다.
-  const base = 5 + 2 + ROLE_W + 1 + STEP_W + 7
-  const cols = { tools: width >= base + 8, tokens: width >= base + 14, last: width >= base + 26 }
+  // 단계 이름과 팀원 대기 상태를 먼저 보존한다. 모델 열은 오른쪽 부가 열의 여유를 사용한다.
+  const stepW = Math.max(0, Math.min(STEP_W, width - 7 - roleW - modelW - (showTime ? 8 : 1)))
+  const base = 7 + roleW + modelW + 1 + stepW + (showTime ? 7 : 0)
+  const originalBase = 5 + 2 + ROLE_W + 1 + STEP_W + 7
+  const cols = { tools: width >= Math.max(base, originalBase) + 8, tokens: width >= Math.max(base, originalBase) + 14, last: width >= Math.max(base, originalBase) + 26 }
 
   const row = (r: Run, branch: string) => {
     const done = ended.has(r.agentId)
