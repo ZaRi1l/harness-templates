@@ -921,7 +921,7 @@ class TestAgentSkills(unittest.TestCase):
     def test_every_agent_can_call_skill(self):
         """사용자가 설치한 스킬(playwright-cli 등)을 어느 역할이든 쓸 수 있어야 한다."""
         agents = sorted((self.CLAUDE / "agents").glob("*.md"))
-        self.assertEqual(len(agents), 6)
+        self.assertEqual(len(agents), 7)
         for agent in agents:
             tools = re.search(r"^tools:(.*)$", self.frontmatter(agent), re.M).group(1)
             self.assertIn("Skill", [t.strip() for t in tools.split(",")], agent.name)
@@ -1716,3 +1716,43 @@ class TestCommonCode(ModsCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestModelFileConfig(unittest.TestCase):
+    TEMPLATE = TestInstaller.TEMPLATE
+    setUp = TestInstaller.setUp
+    run_tool = TestInstaller.run_tool
+    ok = TestInstaller.ok
+    def test_local_agent_model_files_preserve_git_and_update(self):
+        import shutil
+        tpl = self.tmp / "tpl"
+        shutil.copytree(self.TEMPLATE, tpl)
+        self.ok("install", str(self.target), "--yes", template=tpl)
+        def git(*args):
+            return subprocess.run(["git", "-C", str(self.target), *args], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+        git("init")
+        git("config", "user.name", "Test")
+        git("config", "user.email", "test@example.invalid")
+        git("add", ".")
+        git("commit", "-m", "baseline")
+        def model(*args):
+            return subprocess.run([sys.executable, str(self.target / ".claude/hooks/model_config.py"), *args],
+                                  cwd=self.target, capture_output=True, text=True, encoding="utf-8")
+        imp = self.target / ".claude/agents/implementer.md"
+        before = imp.read_bytes()
+        self.assertEqual(model("preset", "economy").returncode, 0)
+        self.assertEqual(imp.read_bytes(), before.replace(b"model: opus", b"model: haiku", 1))
+        self.assertEqual(git("status", "--porcelain"), "")
+        self.assertEqual(model("set", "verifier", "haiku").returncode, 2)
+        self.assertEqual(model("set", "architect", "opus").returncode, 2)
+        self.assertEqual(model("set", "researcher", "opus").returncode, 0)
+        self.ok("check", str(self.target), template=tpl)
+        with (tpl / ".claude/agents/implementer.md").open("a", encoding="utf-8") as out:
+            out.write("\nNew prompt\n")
+        self.ok("update", str(self.target), "--yes", template=tpl)
+        self.assertIn(b"model: haiku", imp.read_bytes())
+        self.assertTrue(imp.read_text(encoding="utf-8").endswith("New prompt\n"))
+        self.ok("check", str(self.target), template=tpl)
+        git("add", "-f", ".claude/agents/implementer.md")
+        snapshot = imp.read_bytes()
+        self.assertEqual(model("preset", "balanced").returncode, 2)
+        self.assertEqual(imp.read_bytes(), snapshot)
