@@ -483,7 +483,7 @@ async function saveModels($: EngineInterface, root: string): Promise<void> {
     const edit = await read($, modelEditA)
     if (edit.root !== root || !edit.draft || !edit.baseline) return
     const draft = edit.draft
-    if (!M.validModels(draft)) throw new Error('Implementer와 Verifier는 서로 다른 모델이어야 한다')
+    if (!M.validModels(draft)) throw new Error('지원하지 않는 역할 또는 모델')
     if ((await read($, metaA)).root !== root) throw new Error('프로젝트가 바뀌었다')
     await update($, modelEditA, (old): ModelEdit => ({ ...old, phase: 'saving', message: 'MD 파일에 적용 중…' }))
     const [script, base] = await Promise.all([
@@ -1068,7 +1068,8 @@ export const register: Register = (on, options) => {
           <Text {...plainP}>현재 파일: {policy.preset === 'custom' ? '사용자 지정' : M.LABELS[policy.preset]}</Text>
           <Text {...toneP(dirty ? 'warn' : 'dim')} wrap="wrap">선택: {selected.preset === 'custom' ? '사용자 지정' : M.LABELS[selected.preset]}{dirty ? ' · 미적용' : ' · 파일과 일치'}</Text>
           {edit.message && <Text {...toneP(edit.phase === 'error' ? 'err' : edit.phase === 'saved' ? 'ok' : 'info')} wrap="wrap">{edit.message}</Text>}
-          {!valid && <Text {...toneP('warn')} wrap="wrap">Implementer와 Verifier는 서로 다른 모델로 선택해야 한다.</Text>}
+          {!valid && <Text {...toneP('warn')} wrap="wrap">지원하지 않는 역할 또는 모델 설정이다.</Text>}
+          {valid && selected.models.implementer === selected.models.verifier && <Text {...toneP('warn')} wrap="wrap">Implementer와 Verifier가 같은 모델이다. 검증 다양성이 낮아질 수 있지만 적용할 수 있다.</Text>}
           {can && !saving && <Box flexWrap="wrap" columnGap={1}>
             {M.PRESETS.map(p => <Button key={`model-preset-${p}`} label={M.LABELS[p]}
               variant={selected.preset === p ? 'primary' : undefined}

@@ -55,8 +55,6 @@ def with_model(data, model):
 def validate(models):
     if not isinstance(models, dict) or set(models) != set(ROLES) or any(m not in MODELS for m in models.values()):
         raise Refused("지원하지 않는 역할 또는 모델")
-    if models["implementer"] == models["verifier"]:
-        raise Refused("Implementer와 Verifier는 서로 다른 모델이어야 한다")
 
 
 def agent_paths(root):

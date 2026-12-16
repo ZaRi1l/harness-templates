@@ -1218,7 +1218,7 @@ test('결정 카드: 내 의견과, 다시 연 결정이 반영한 의견을 보
   await ui.unmount()
 })
 
-test('모델 프리셋과 개별 변경: Architect 선택 가능, 구현·검증 분리, 잘못된 저장값 복구', async () => {
+test('모델 프리셋과 개별 변경: Architect 선택 가능, 동일 모델 허용, 잘못된 저장값 복구', async () => {
   for (const p of M.PRESETS) {
     const policy = M.preset(p)
     expect(policy.models.architect).toBe('fable')
@@ -1226,10 +1226,12 @@ test('모델 프리셋과 개별 변경: Architect 선택 가능, 구현·검증
     expect(M.normalize(policy)).toEqual(policy)
   }
   expect(M.normalize({ preset: 'economy', models: { ...M.preset('economy').models, architect: 'haiku' } }).models.architect).toBe('haiku')
-  let refused = 0
-  try { M.change(M.preset('economy'), 'implementer', 'sonnet') } catch { refused++ }
+  const same = M.change(M.preset('economy'), 'implementer', 'sonnet')
+  expect(same.models.implementer).toBe(same.models.verifier)
+  expect(M.validModels(same.models)).toBe(true)
+  expect(M.normalize(same)).toEqual(same)
+  expect(M.validModels({ ...same.models, verifier: 'invalid' })).toBe(false)
   expect(M.change(M.preset('economy'), 'architect', 'opus').models.architect).toBe('opus')
-  expect(refused).toBe(1)
   expect(M.change(M.preset('economy'), 'researcher', 'opus').preset).toBe('custom')
   expect(M.requested(M.preset('economy'), 'general-purpose')).toBe(undefined)
 })
@@ -1254,6 +1256,12 @@ test('모델 탭: 선택과 적용 분리, Architect 변경, 파일 재확인', 
   await ui.press({ key: 'model-apply' })
   expect((await spawn($, '구현', 'implementer', 'model-next')).model).toBe('sonnet')
   expect((await spawn($, '검증', 'verifier', 'model-next-ver')).model).toBe('opus')
+  await ui.select({ key: 'model-verifier', value: 'sonnet' })
+  expect(await ui.find({ type: 'Text', text: /같은 모델이다.*적용할 수 있다/ })).toBeDefined()
+  await ui.press({ key: 'model-apply' })
+  expect(await ui.find({ type: 'Text', text: /적용 완료 · MD 파일 재확인 성공/ })).toBeDefined()
+  expect((await spawn($, '구현', 'implementer', 'same-impl')).model).toBe('sonnet')
+  expect((await spawn($, '검증', 'verifier', 'same-ver')).model).toBe('sonnet')
   await ui.select({ key: 'model-researcher', value: 'haiku' })
   await ui.press({ key: 'model-apply' })
   expect((await spawn($, '조사', 'researcher', 'model-research')).model).toBe('haiku')
