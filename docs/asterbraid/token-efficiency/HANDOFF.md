@@ -292,3 +292,9 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - Rev.4/Rev.5 및 M0~M4 변경 비교. [전체 검토](M5_REVIEW.md)에 영역별 근거·발견·한계 기록. sched.py cmd_status 바깥 기준 소스와 바이트 동일, 기존 상세/JSON/경고 및 검증/통합/설치/모델 코드 변경 없음.
 - 발견: 예시 marker 복사 방지, approved 버전의 실제 file/sha256(.htm 지원) 및 approval 일치 확인, 기존 load 예시의 불완전 JSON. 지침/기존 Skill 및 테스트를 수정. 실제 CLI .htm 승인/배정 회귀 1개, 정적 JSON/미리보기 지침 회귀 1개 추가. 사용자용 README/DESIGN 갱신.
 - Manager 11653 B/102행, 공통 6191 B/60행, 역할 frontmatter 유지. M4 CI 통과 후 변경은 아직 실제 Python 미실행, 중간 [skip ci]. M5-02 최종 전체 CI 수행 후 판정. 실제 모델 E2E와 토큰 실측 미검증. main 변경 없음.
+
+
+## 2026-12-18 — M5-02 최종 자동화 회귀 실행 요청
+- M5-01 수정 HEAD `e50aec0eb9376ef7a5ba939f70e30812cd63d397` 기준 재확인. 기준 소스 `7a64f331d4d2855d572a96876f9660cc00361647`와 변경 파일 비교: 허용 범위 밖 없음. 모든 7개 agent frontmatter 원문 동일(모델/도구/격리/skills 등). 기존 workflow 그대로 사용. M4의 실제 1119회 통과 및 출력량 실측은 이전 코드 기준이며 최종 수정은 별도 검증 필요.
+- 이번 커밋은 HANDOFF만 갱신하고 [skip ci] 없이 push하여 정확한 최종 소스에 전체 CI를 실행한다. Ubuntu 22.04 및 Windows latest, Python 3.8/3.12 unittest 전체와 Claude Code 2.1.331 Mod validate/test. 신규 .htm 승인/배정 회귀 및 JSON 예시/승인 참조 지침 검사도 포함.
+- 상태: CI 실행 요청(PENDING). 실제 완료/성공 여부·테스트 수·실측 로그는 실행 결과 확인 후 기록한다. 실패 시 원인 분석·수정·전체 재검증. 결과 확인 전 M5-02 완료 처리 및 출시 검증 완료 금지. M5-03 실제 모델 E2E는 별도 인증/실행 환경 필요, CI Mod 테스트를 모델 E2E로 간주하지 않는다. main 수정 없음.
