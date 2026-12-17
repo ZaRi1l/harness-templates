@@ -2010,6 +2010,61 @@ class TestAgentRules(unittest.TestCase):
                 for phrase in phrases:
                     self.assertIn(phrase, content)
 
+    def test_existing_skill_examples_and_core_rules(self):
+        """Examples can be on demand; fundamental rules remain in role prompts."""
+        contracts = {
+            "agents/manager.md": (
+                "명령 예시 절",
+                "`sched decide add`",
+                "`sched note --kind K --text",
+                "결정은 등록 때 연다",
+                "승인된 미리보기, 최신판 아님",
+                "최종 커밋·보류 사유·사용자 할 일",
+            ),
+            "skills/asterbraid-procedures/SKILL.md": (
+                "## 명령 예시",
+                "`sched decide add -h`",
+                "(`[{\"id\",\"title\",\"criteria\",\"paths\":[…],\"deps\":[…],\"risk\",\"profile\",\"preview\",\"needs_design\"}]`)",
+                "`sched decide add --id D-1 --title … --question … --kind K --tasks A,B --option \"A: …\" --option \"B: …\" --pros \"A: …\" --cons \"B: …\" --recommend A --why \"…\" [--hold merge] [--ask-user]`",
+                "`sched note --kind strategy|decision|tech|split|risk|milestone|blocker --text … [--task ID]`",
+                "기본 배정·검증·결정 규칙은 manager.md에 상시",
+            ),
+            "agents/architect.md": (
+                "미리 불러온 `architecture-design`",
+                "지정 산출물 경로",
+                "deep은 `references/deep-checklist.md` 필수",
+                "**계약(설계 문서) 작업에만**",
+                "**인수 테스트 목록**",
+            ),
+            "skills/architecture-design/SKILL.md": (
+                "지시된 산출물 경로가 우선",
+                "date +%Y-%m-%d-%H%M",
+                "공개 인터페이스 계약",
+                "인수 테스트 목록",
+            ),
+            "agents/designer.md": (
+                "미리 불러온 `preview-workflow`",
+                "세션에 있는 것만 `Skill`",
+                "`sched approve`·`revise` 금지",
+                "설치 금지",
+            ),
+            "skills/preview-workflow/SKILL.md": (
+                "`frontend-design`",
+                "`ui-ux-pro-max`",
+                "`visual-explainer`",
+                "`impeccable`",
+                "승인은 사용자만 한다.",
+            ),
+        }
+        for rel, phrases in contracts.items():
+            with self.subTest(role=rel):
+                content = self.text(rel)
+                for phrase in phrases:
+                    self.assertIn(phrase, content)
+        manager = self.text("agents/manager.md")
+        for example in ("(`[{\"id\",\"title\",\"criteria\",\"paths\":[…],\"deps\":[…],\"risk\",\"profile\",\"preview\",\"needs_design\"}]`)", "`sched decide add --id D-1 --title … --question … --kind K --tasks A,B --option \"A: …\" --option \"B: …\" --pros \"A: …\" --cons \"B: …\" --recommend A --why \"…\" [--hold merge] [--ask-user]`", "`sched note --kind strategy|decision|tech|split|risk|milestone|blocker --text … [--task ID]`"):
+            self.assertNotIn(example, manager)
+
     def test_shared_rules_within_budget(self):
         """asterbraid.md는 모든 에이전트가 매번 읽는다(2026-11-26 크기가 상한). 늘리려면 다른 줄을 줄인다."""
         r = self.text("asterbraid.md")

@@ -254,3 +254,16 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
   - agents/designer.md: 1997→1873 B (24→24행)
 - 8개 상시 지침 합계 40099→38322 B. 기준 M0 36926 B와는 별도 비교 필요. 실제 토큰 수치 아님.
 - 기존 TestAgentRules의 핵심·M1~M3 문구 및 역할별 frontmatter 불변, Manager/공통 예산을 JS 정적 대조하여 통과. 기존 테스트 변경/완화 없음. Python unittest 실제 실행 PENDING(M4 마감 CI), 실제 모델 E2E 미검증. 중간 커밋 [skip ci], main 변경 없음. 다음 M4-02 기존 Skill 활용과 부가 설명 분리.
+
+
+## 2026-12-17 — M4-02 기존 Skill 활용
+- Manager의 긴 load/decide/note 예시만 기존 asterbraid-procedures의 명령 예시 절로 이동. 필수 입력·결정/검증/배정 규칙은 상시 유지, 명령 도움말 및 해당 절 필요 시 참고. 승인된 preview 기준(최신판 아님) 명시. 끝 보고의 중복 항목은 기존 절 참조로 축약.
+- Architect/Designer의 이미 preloaded Skill에 있는 파일 형식·선택표·보고 설명만 줄이고, 계약·인수 기준·의존·저장 실패·권한·승인 금지 등 핵심 유지. architecture-design에 지정 산출물 경로 우선 및 시각 명령 보존. 신규 Skill/엔진/의존성/모델/frontmatter 변경 없음(기존 procedures description은 실제 사용 절에 맞춤).
+- CRLF 보정 바이트 비교:
+  - agents/manager.md: 11776→11576 B
+  - agents/architect.md: 3211→3031 B
+  - agents/designer.md: 1873→1808 B
+  - skills/asterbraid-procedures/SKILL.md: 10818→11633 B
+  - skills/architecture-design/SKILL.md: 4126→4156 B
+- 8개 상시 지침 합계 38322→37877 B, 비교 M0 36926 B. 위 8개+관련 기존 Skill 3개 합계 57047→57447 B. Skill이 로드될 때는 비용이 발생하며 preloaded Skill도 포함해서 실제 E2E에서 측정할 것.
+- 기존 TestAgentRules 계약 문구/예산/역할 frontmatter 정적 대조 통과, 예시 이동과 핵심 유지 신규 정적 검사 1개 작성. 실제 Python 실행 PENDING(M4 마감 CI), 실제 토큰/모델 E2E 미검증. 기존 tests 완화 없음. 중간 커밋 [skip ci]. 다음 M4-03 installer/모델/사용자 변경 보존 확인 및 마감 CI. main 변경 없음.

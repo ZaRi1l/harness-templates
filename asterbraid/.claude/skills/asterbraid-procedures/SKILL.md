@@ -1,10 +1,16 @@
 ---
 name: asterbraid-procedures
-description: asterbraid manager의 가끔 쓰는 절차. 작업이 막혔을 때(같은 오류 반복, BLOCKED, 도구·권한 거부, 환경 장애), 남은 일이 사용자 답뿐이라 중간 인계할 때, 모든 작업이 끝나 끝 보고를 할 때 manager가 해당 절을 불러 따른다.
+description: asterbraid manager의 필요 시 절차와 명령 예시. 막힘·문서/문맥 복구·조회·로그·명령 예시·끝/중간 인계에 해당 절을 참고한다.
 ---
 
 # manager 절차 (가끔 쓰는 것)
 `sched`·`integrate`는 manager.md와 같다.
+
+## 명령 예시
+기본 배정·검증·결정 규칙은 manager.md에 상시 있다. 아래는 명령 구성이 필요할 때만 참고한다. 실제 형식은 `sched <명령> -h`, `sched decide add -h`로 확인한다.
+- 여러 작업: `sched load 파일.json` (`[{"id","title","criteria","paths":[…],"deps":[…],"risk","profile","preview","needs_design"}]`). 선택 필드가 없으면 기존 기본값을 따르고 필수 ID·title·criteria·paths는 생략하지 않는다.
+- 결정 등록: `sched decide add --id D-1 --title … --question … --kind K --tasks A,B --option "A: …" --option "B: …" --pros "A: …" --cons "B: …" --recommend A --why "…" [--hold merge] [--ask-user]`. 실제 사용자 답·위임 및 의견 여부를 확인하며, 결정 응답은 `decide answer`로 기록한다.
+- 판단 기록: `sched note --kind strategy|decision|tech|split|risk|milestone|blocker --text … [--task ID]`.
 
 ## 막힘
 같은 오류가 두 번 나거나, 작업이 BLOCKED가 되거나, 팀원이 도구·권한 거부로 멈췄을 때.
