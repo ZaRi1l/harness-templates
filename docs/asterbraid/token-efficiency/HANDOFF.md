@@ -273,3 +273,16 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - installer plan/model_parts/model_matches_lock/apply/restore 및 model_config의 실제 경로 검토. 모델만 바꾼 기존 agent는 새 본문+기존 모델로 업데이트, 본문까지 바꾼 agent는 기본 keep(직접 비교·합침). 강제 replace는 사용하지 않는다. 기존 설치/rollback/preset/설정 테스트 유지.
 - 신규 TestModelFileConfig 회귀 1개: 임시 구버전 본문 fixture 설치 → 실제 CLI의 4종 preset 및 혼합 모델 선택 → 사용자 본문 추가 → 현재 M4 본문/Skill로 기본 update 계획 및 적용 → 모델·사용자 본문·설정 보존, 갱신 대상 본문 정확히 일치(개행 정규화), 재실행 멱등성, rollback으로 원래 파일·lock/모델 복구. 네트워크·실제 프로젝트 변경 없음.
 - M3 마감 이후 변경 범위 확인: 역할/공통/기존 Skill 지침·테스트·HANDOFF만. installer/model_config/settings/scheduler/verify/integrate/Mod 및 다른 템플릿 코드 변경 없음. M4-01~03 구현 완료, 전체 CI [skip ci] 없이 실행. 실제 Python 테스트는 아직 미실행. M4-02 기준 상시 지침 37877 B(M3 40099 B, M0 36926 B); 실제 LLM 토큰 절감·E2E 미검증. 다음 CI 5 job 및 로그 확인, 실패 수정/재검증 후 M4 마감 → M5-01 전체 설계·코드 검토. main 수정 없음.
+
+
+## 2026-12-17 — M4 마감 완료
+검증 HEAD `d93e2c86c7f9711ff6f0d99be6f6e4a78efb0d85`, [run 50076174139](https://github.com/ZaRi1l/harness-templates/actions/runs/50076174139). 5개 job completed/success, 실제 로그 확인.
+| 환경 | 결과 | 테스트 시간 |
+|---|---|---:|
+| Ubuntu 22.04 / Python 3.8 | 255 tests OK | 276.221s |
+| Ubuntu 22.04 / Python 3.12 | 255 tests OK | 276.371s |
+| Windows / Python 3.8 | 255 tests OK | 784.659s |
+| Windows / Python 3.12 | 255 tests OK | 1111.908s |
+| Claude Code Mod | 99 pass, 0 fail | 4.23s |
+
+총 1119회 실행 통과(환경 중복 포함). 기존 Skill 예시 이동/핵심 지침 및 실제 installer·model preset·혼합 선택·사용자 본문 keep·롤백 회귀 통과. M4-01~03 자동화 검증 완료. 4개 환경에서 혼합 status 8002 LF B/104행, brief 369 LF B/5행 유지. 실제 모델 E2E 및 실제 토큰 미검증. 다음 M5-01. 문서 전용 [skip ci], main 변경 없음.
