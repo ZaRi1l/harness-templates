@@ -160,3 +160,9 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 | Claude Code Mod | 99 pass, 0 fail | 5.08s |
 
 총 1063회 테스트 통과(환경 중복 포함). M1 신규 정적 규약 3개 및 실제 retry/evidence 복구 CLI 회귀 1개, 기존 전체 회귀 통과. 출력량 fixture는 M0와 동일(혼합 status/brief 8002 LF B, 104행, 빈 brief 0 B). M1-01~03 자동화 검증 완료. 실제 모델 E2E/토큰 실측은 여전히 미검증. 다음 M2-01. 문서 전용 [skip ci], main 수정 없음.
+
+
+## 2026-12-17 — M2-01 Manager 문서 참조 최적화
+- Manager 최초 REFS/DECISIONS에 확인된 관련 요구·설계·조사 경로와 절, 적용 계약·코드 위치, 결정 응답을 전달. 기존 next map/conventions, 지도의 갱신, 의존·승인 버전/해시 유지. 관련 절은 탐색 힌트이며 읽기 제한 아님. 공통 규칙 및 모든 적용 계약·완료 기준은 필수. 누락/대체/오래된 참조는 최신 원문 및 실제 코드 확인. 신규 ctx 파일/파서/명령 없음.
+- Manager 11817→11935 B, 101→102행 (CRLF 상한 11971/109). 기존 M1 Manager 계약·필수 문구, 신규 참조 계약, frontmatter 불변 JS 대조 통과. TestAgentRules 신규 정적 검사 1개 작성. Python unittest 미실행(PENDING, M2 마감 CI). 실제 모델 E2E/토큰 절감 미검증. 제품 scheduler/설정/검증 gate 무변경. 중간 커밋 [skip ci].
+- 다음 M2-02 각 역할 점진적 탐색, M2-03 누락/대체/동기화 회귀 및 M2 전체 검증. main 변경 없음.

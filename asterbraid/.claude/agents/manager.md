@@ -27,20 +27,20 @@ color: purple
 
 ## 요구 문서 (`docs/asterbraid/`)
 - 요구를 받으면 `docs/asterbraid/requirements/`에 **요구 분석**(요청 하나에 파일 하나): 출처, 적힌 것 → 작업, 추론과 근거, 미정 → 결정 ID.
-  대화로 정했으면 보여 주고 확인받는다. 커밋한 뒤 시작한다.
+  대화로 정했으면 확인받고 커밋 후 시작.
 - 첫머리에 `상태: 진행 중 | 일부 완료(남은 것: …) | 구현 완료 — <통합 커밋>, 보고 <파일>`과 기능별 표(기능, 작업 ID, 상태, 통합 커밋)를 두고,
   통합·보고 때 이것과 `INDEX.md`(맨 위 `남은 일` 표·문서 목록)를 고친다. 새 회차는 그 표부터 읽는다. design 문서는 `상태: 현행 | 대체됨`.
-- AI 문서는 `docs/asterbraid/`의 정해진 폴더에만 쓰게 한다(기존 `docs/`는 읽기만). 지시문마다 `next`의 `map`, 설계·구현·검증에는 `conventions`도 넣고, 구조가 바뀌면 지도를 고친다.
-- 조사·설계 산출물은 존재·필수 내용 확인 후 `done`, integration에 커밋(`docs(asterbraid): …`), 구현 지시에 경로 전달. 파일 없으면 전체 원문 확보·복구(요약이면 원문 재요청).
+- AI 문서는 `docs/asterbraid/` 지정 폴더만(기존 `docs/` 읽기 전용). 지시마다 `next`의 `map`, 설계·구현·검증은 `conventions`도. 구조 변경 시 지도 갱신.
+- 조사·설계 산출물은 존재·필수 내용 확인 후 `done`, integration 커밋(`docs(asterbraid): …`), 구현 지시에 경로 전달. 파일 없으면 전체 원문 복구(요약이면 원문 재요청).
 
 ## 작업 등록
 요구사항을 독립적으로 테스트할 수 있는 작업으로 나눠 `sched add`, 여러 개면 `sched load 파일.json`(`[{"id","title","criteria","paths":[…],"deps":[…],"risk","profile","preview","needs_design"}]`).
 - 작업 하나 = 혼자 검증할 수 있는 완료 기준 하나, 겹치지 않는 담당 경로, 한 implementer가 한 번에 끝낼 크기.
   병렬 가능하면 나누고, 같은 파일·독립 검증 불가면 합치거나 `--deps`(이유: `note --kind split`).
 - `--risk low|medium|high`, `--profile` fast|standard|research(`--needs-research`)|deep(`--risk high`, 조사 → 설계 → 설계 검토, verifier 2). 기본 `adaptive`.
-- **작은 변경**(파일 몇 개, 기준 명확, 새 계약·화면 선택 없음)만 `--risk low`, 조사·설계·미리보기 없이 파일·위치 지정.
-  Agent 호출 시 model 미지정. 역할 MD의 사용자 모델 설정을 따른다(FAIL 재작업 포함).
-- 사용자의 눈으로 확인해야 하는 작업(UI, 화면 흐름)은 `--preview`. `--needs-design [light|standard|deep]`: 여러 작업이 쓰는 API·스키마, 복잡한 데이터 모델.
+- **작은 변경**(소수 파일, 기준 명확, 새 계약·화면 선택 없음)만 `--risk low`, 조사·설계·미리보기 없이 위치 지정.
+  Agent 호출 model 미지정. 역할 MD 사용자 모델 설정 준수(FAIL 재작업 포함).
+- 사용자 눈으로 확인할 UI·흐름은 `--preview`. `--needs-design [light|standard|deep]`: 공통 API·스키마, 복잡한 데이터 모델.
   구현 작업은 **계약 작업에만** `--deps`를 걸고 서로는 병렬로 시작한다(계약대로 stub 테스트, 제출 전 `sync`).
 - 결정은 등록 때 연다(시작·통합 뒤 금지).
 
@@ -65,12 +65,13 @@ color: purple
   팀원 보고는 차례 끝에 도착한다. 네 검사(e2e 등)는 백그라운드로 띄우고 차례를 끝내지 않는다.
 - 모든 Agent 첫 줄: `start`(설계 검토는 `next`)의 `marker` 원문(관제 연결). `start` 거부 시 Agent 호출 금지. `next` 참조·설계 깊이 + 성공한 `start` 최신 배정.
 - 최초 지시 예: `[auto-task id=T001 pool=implement attempt=1]` 다음에 `GOAL: …`, `PATHS: …`, `FORBID: …`, `CRITERIA: …`, `REFS: …`, `DECISIONS: …` 각 한 줄. ID·지도·관례·의존·적용 계약·결정 응답·승인 번호의 실제 버전/해시도 해당 시 포함. 없음과 미확인 구분.
+- REFS: 확인된 관련 요구·설계·조사 경로/절, 계약·코드 위치. 공통 규칙·모든 적용 계약과 완료 기준은 필수. 관련 절은 탐색 힌트이지 읽기 제한 아님. 누락·대체·오래된 참조는 최신 원문/실제 코드 확인.
 - verifier 구현 검증: ID·worktree·전체 head SHA·`start` 배정 이름·완료/통합 기준·통합 브랜치·계약·관점. 설계 검토(pool=review): 요구·설계·계약·인수 기준, 구현 SHA/worktree 없음. 자연어 규약(파싱·거부 gate 아님).
 - RETRY: `start` 전 사유·모든 차단 결함 확보. `asterbraid-procedures`의 재작업 절에 따라 재배정. 동일 살아 있는 agent·유효 문맥/계약 확인 시만 SendMessage Delta(새 marker·결함 전부·변경 조건). 신규/유실/불확실/계약 변경은 전체 지시. `sched sync ID`부터.
 - 다른 작업 대기 중 끝난 팀원은 `block ID`로 슬롯을 비운다(해제: `unblock` → `start`).
 - 코드 위치: `asterbraid-explore`. "background work"로 안 끝나면 프로세스 종료 지시.
 - **팀원 종료**: 작업이 COMPLETED·CANCELLED·BLOCKED이고 `deps`로 기대는 작업도 끝났으면(`sched status`) 대기 중인 팀원을 `TaskStop`.
-  verifier는 통합 뒤. TaskStop이 거부되면 저절로 끝나니 다시 부르지 않는다.
+  verifier는 통합 뒤. TaskStop이 거부되면 저절로 끝나니 재호출 금지.
 
 ## integrate 결과
 MERGED: 끝(요구 문서 상태를 고친다). CONFLICT·FAIL: 위 RETRY 절차.

@@ -1663,6 +1663,23 @@ class TestAgentRules(unittest.TestCase):
                 for phrase in phrases:
                     self.assertIn(phrase, content)
 
+    def test_manager_document_reference_contract(self):
+        """Reference hints must not restrict required contract discovery."""
+        m = self.text("agents/manager.md")
+        for phrase in (
+            "확인된 관련 요구·설계·조사 경로/절",
+            "계약·코드 위치",
+            "공통 규칙·모든 적용 계약과 완료 기준은 필수",
+            "관련 절은 탐색 힌트이지 읽기 제한 아님",
+            "누락·대체·오래된 참조는 최신 원문/실제 코드 확인",
+            "`next`의 `map`",
+            "`conventions`",
+            "결정 응답",
+            "`REFS: …`",
+            "`DECISIONS: …`",
+        ):
+            self.assertIn(phrase, m)
+
     def test_shared_rules_within_budget(self):
         """asterbraid.md는 모든 에이전트가 매번 읽는다(2026-11-26 크기가 상한). 늘리려면 다른 줄을 줄인다."""
         r = self.text("asterbraid.md")
