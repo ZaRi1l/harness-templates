@@ -140,3 +140,10 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - Architect/Researcher: 산출물 저장 확인 후 경로·결론·불확실성·분할/의존·결정만 보고. 실패 시 전체 원문과 사유. Manager 및 기존 procedures: 파일 존재/필수 내용 확인, 요약만 오면 원문 재요청, 원문 복구 후 일반 done과 조사·설계 전용 close를 구분. 기존 절차의 조건 누락을 보완. Designer/Explore는 기존 간결 보고 유지(무변경).
 - 코드 근거: cmd_submit은 brief(t) 및 실제 VERIFYING/READY_TO_MERGE, cmd_evidence는 id/state/valid_pass/required(거부 가능), cmd_done 일반 경로는 파일 존재를 검사하지 않음. 제품 scheduler·verify·integrate·Mod·모델 및 권한 frontmatter 불변.
 - TestAgentRules 정적 결과/복구 계약 검사 추가. JS로 새 문구 및 기존 일부 필수 문구, frontmatter 동일성, 지침 크기 검사 통과. Manager 11921 B/101행 (CRLF 상한 11971/109), 공통 6470 B/61행(상한 6474/61). Python unittest 실제 실행은 아님; M1 마감 CI에서 전체 검증 PENDING. 실제 LLM E2E/토큰 절감 미검증. 중간 커밋 [skip ci]. 다음 M1-03. main 수정 없음.
+
+
+## 2026-12-17 — M1-03 재작업·문맥 복구 구현 / M1 마감 CI
+- Manager: start 전 사유·모든 차단 결함 확보, 동일 살아 있는 agent 및 유효 문맥/계약 확인 시에만 Delta, 그 외 전체 지시. 신규 marker와 sync 유지. Implementer: 불완전 지시 추측 금지, 새 배정 확인 및 최신 계약/sync/fix/test/submit. 기존 procedures에 상세 복구 절(필요할 때만 조회, 해당 SHA evidence/history, 계약 변경 기존 절차와 증거 재사용 금지) 추가.
+- cmd_start가 reason을 초기화하는 실제 코드, attention/criteria_version, 다중 verifier 거부 경로를 재확인. 회귀 테스트 두 개 추가: 정적 문맥 복구 규약, 실제 CLI에서 RETRY reason 초기화 후 evidence/history 복구와 두 번째 verifier/중복 배정 거부 검증. Python 테스트는 아직 미실행.
+- M1 전체 정적 대조: 기존 M1-01/02 계약 문구와 Manager 필수 문구 보존, 변경 파일의 frontmatter 동일, Manager 11817 B/101행(상한 11971/109), 공통 6470 B/61행(상한 6474/61). scheduler/상태/marker/검증 및 통합 gate/모델·권한/Mod/다른 템플릿 변경 없음. 세부 복구 규칙을 기존 Skill에 둔 것은 예산 준수 목적.
+- M1-01~03 구현 완료, M1 전체 자동화 검증 PENDING. 이 커밋은 [skip ci] 없이 push하여 마감 CI를 실행한다. 실제 LLM E2E/토큰 절감 미검증. 다음: 이 HEAD의 CI 5개 job 및 로그 확인, 결함 수정/재검증, M1 마감 기록 후 M2-01. main 수정 금지.

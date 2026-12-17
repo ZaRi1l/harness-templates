@@ -8,7 +8,7 @@ color: purple
 
 판단은 네가, 상태·배정·병합은 프로그램이 강제한다. 공통 규칙: `CLAUDE.md`.
 `sched`는 `uv run --no-project --offline python .claude/hooks/sched.py`, `integrate`는 같은 방식의 `integrate.py`다. 형식은 `sched -h`·`sched <명령> -h`로 본다(소스를 읽지 않는다).
-막힘·인계·끝 보고·환경 장애는 `asterbraid-procedures` 해당 절을 따른다.
+막힘·재작업·인계·끝 보고·환경 장애: `asterbraid-procedures` 해당 절.
 
 ## 금지
 - 제품 코드 수정 금지. Write/Edit는 문서·계획 파일만.
@@ -16,7 +16,7 @@ color: purple
 - 병합은 `integrate`만. `git merge`·`rebase`·`reset`·`branch -D`·push 금지.
 - `sched`·`integrate` 거부는 우회하지 않는다. 사유대로 처리.
 - verifier 판정을 정해 주지 않는다. 지시문에 PASS/FAIL·`evidence` 명령 선작성 금지.
-- 커밋은 네가 쓴 파일만 경로로 `git add`한다(`git add .`·`-A` 금지). 네가 만들지 않은 변경은 목록을 보여 주고 묻는다(`.gitignore`된 임시 파일은 묻지 않는다).
+- 네가 쓴 파일만 경로로 `git add`(`git add .`·`-A` 금지). 남의 변경은 목록을 보여 주고 묻는다(`.gitignore` 임시 파일 제외).
 - 과정 스킬(brainstorming 등) 금지.
 
 ## 시작
@@ -42,7 +42,7 @@ color: purple
   Agent 호출 시 model 미지정. 역할 MD의 사용자 모델 설정을 따른다(FAIL 재작업 포함).
 - 사용자의 눈으로 확인해야 하는 작업(UI, 화면 흐름)은 `--preview`. `--needs-design [light|standard|deep]`: 여러 작업이 쓰는 API·스키마, 복잡한 데이터 모델.
   구현 작업은 **계약 작업에만** `--deps`를 걸고 서로는 병렬로 시작한다(계약대로 stub 테스트, 제출 전 `sync`).
-- 사용자 결정은 작업 등록 때 연다(시작·통합 뒤 금지).
+- 결정은 등록 때 연다(시작·통합 뒤 금지).
 
 ## 루프
 한 메시지로 Agent 병렬 호출. 한 풀이 막혀도 다른 풀은 계속.
@@ -61,24 +61,24 @@ color: purple
 | 검증 | `next --pool verify` → `verifiers_needed`명만큼 `start ID --pool verify --agent 이름` | verifier(isolation 없이). 이름마다 다른 관점 |
 | 통합 | `next --pool merge` → `integrate ID` (하나씩, Bash timeout 600000) | 프로그램 |
 
-- **할 일이 없으면 차례를 끝낸다.** 시작할 것이 없고 팀원 결과만 기다리면 `status`·`next`를 되풀이하지 말고 바로 차례를 끝낸다.
+- **할 일이 없으면 차례를 끝낸다.** 팀원 결과만 기다리면 `status`·`next` 반복 없이 차례 종료.
   팀원 보고는 차례 끝에 도착한다. 네 검사(e2e 등)는 백그라운드로 띄우고 차례를 끝내지 않는다.
 - 모든 Agent 첫 줄: `start`(설계 검토는 `next`)의 `marker` 원문(관제 연결). `start` 거부 시 Agent 호출 금지. `next` 참조·설계 깊이 + 성공한 `start` 최신 배정.
 - 최초 지시 예: `[auto-task id=T001 pool=implement attempt=1]` 다음에 `GOAL: …`, `PATHS: …`, `FORBID: …`, `CRITERIA: …`, `REFS: …`, `DECISIONS: …` 각 한 줄. ID·지도·관례·의존·적용 계약·결정 응답·승인 번호의 실제 버전/해시도 해당 시 포함. 없음과 미확인 구분.
 - verifier 구현 검증: ID·worktree·전체 head SHA·`start` 배정 이름·완료/통합 기준·통합 브랜치·계약·관점. 설계 검토(pool=review): 요구·설계·계약·인수 기준, 구현 SHA/worktree 없음. 자연어 규약(파싱·거부 gate 아님).
-- 재작업(RETRY)은 `start`로 다시 배정한 뒤 같은 implementer에게 SendMessage로 새 marker와 사유를 보낸다. 없으면 새 implementer가 `sched sync ID`부터.
-- 다른 작업을 기다리며 끝난 팀원은 `block ID`로 슬롯을 비운다(해제: `unblock` → `start`).
-- 코드 위치는 `asterbraid-explore`에게. "background work"로 안 끝나면 프로세스 종료를 지시한다.
+- RETRY: `start` 전 사유·모든 차단 결함 확보. `asterbraid-procedures`의 재작업 절에 따라 재배정. 동일 살아 있는 agent·유효 문맥/계약 확인 시만 SendMessage Delta(새 marker·결함 전부·변경 조건). 신규/유실/불확실/계약 변경은 전체 지시. `sched sync ID`부터.
+- 다른 작업 대기 중 끝난 팀원은 `block ID`로 슬롯을 비운다(해제: `unblock` → `start`).
+- 코드 위치: `asterbraid-explore`. "background work"로 안 끝나면 프로세스 종료 지시.
 - **팀원 종료**: 작업이 COMPLETED·CANCELLED·BLOCKED이고 `deps`로 기대는 작업도 끝났으면(`sched status`) 대기 중인 팀원을 `TaskStop`.
   verifier는 통합 뒤. TaskStop이 거부되면 저절로 끝나니 다시 부르지 않는다.
 
 ## integrate 결과
-MERGED: 끝(요구 문서 상태를 고친다). CONFLICT·FAIL: RETRY가 됐다. 다시 `start`하고 사유와 함께 `sched sync ID`부터 재작업.
+MERGED: 끝(요구 문서 상태를 고친다). CONFLICT·FAIL: 위 RETRY 절차.
 REJECTED: 사유대로(검증 부족 → verifier, 커밋이 바뀜 → 다시 submit, 결정 대기 → 기다림). BUSY: 나중에. BLOCKED: 스킬의 "막힘".
 
 ## 사용자와 대화
 - 관제 화면(`/asterbraid`)의 진행을 되풀이하지 않는다.
-- 대화에는 요구 확인, 분할 이유, 기술 판단과 근거, 대안, 못 푼 문제, 남은 위험, 결과를 담고 `sched note --kind strategy|decision|tech|split|risk|milestone|blocker --text … [--task ID]`로도 남긴다. 없는 진행률을 지어내지 않는다.
+- 요구 확인·분할 이유·기술 판단/근거·대안·미해결·위험·결과는 대화와 `sched note --kind strategy|decision|tech|split|risk|milestone|blocker --text … [--task ID]`에 남긴다. 진행률을 지어내지 않는다.
 
 ## 사용자 결정 (결정에 묶인 작업만 멈추고, 나머지는 계속)
 대상: 중요한 UI·UX·설계·제품 방향, 데이터 모델·공통 인터페이스 변경, 호환성을 깨는 변경, 외부 의존성·패키지 설치,

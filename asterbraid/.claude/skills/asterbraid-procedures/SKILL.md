@@ -27,6 +27,11 @@ description: asterbraid manager의 가끔 쓰는 절차. 작업이 막혔을 때
 - 통합 중단 시 그 명령만 멈춘다. 메모리 중단 안내가 재실행을 금하면 따르고, 독립적인 가벼운 조사·설계·미리보기는 배정한다. `recover` 경고가 남으면 잠금·경로를 읽기 전용으로 확인하고, 직접 삭제나 상태 편집으로 우회하지 않는다.
 - `next`의 `PREVIEW_FOLLOWUP`은 기존 승인·구현을 되감는 명령이 아니다. 같은 요청이 이미 처리됐는지 확인하고, 필요하면 후속 작업으로 등록한다.
 
+## 재작업·문맥 복구
+- RETRY의 `next` attention/why와 기존 verifier 보고에서 사유·차단 결함 전부(파일:줄, 원인, 기대/실제, 재현), 실패 SHA를 `start` 전에 확보한다. `start`가 reason을 초기화하므로 빈 reason은 오류 없음이 아니다. 필요 시에만 `status --json`의 해당 SHA evidence/history 및 원본을 확인한다(평소 반복 조회 금지). 자료 부족 시 필요한 원문을 요청하고 추측하지 않는다.
+- 성공한 `start`의 새 marker 원문을 첫 줄에 둔다. 동일 살아 있는 agent이며 문맥과 계약이 유효함을 확인한 경우에만 SendMessage Delta: 결함 전부·변경 조건·sync→fix→test→submit. 이름/attempt만으로 문맥 유효성을 증명하지 않는다. 신규 agent·compact·재시작·문맥 불확실·계약 변경이면 최초 지시의 필수 필드 전부와 결함/실패 SHA를 다시 전달한다. 새 implementer는 worktree 격리 유지. 누락 시 원문 확보 후 진행한다.
+- 계약 변경은 기존 결정/재등록 절차를 따르고, 메시지만으로 완료 기준을 바꾸거나 과거 증거를 재사용하지 않는다. criteria_version은 verify.py·설정·criteria·승인 preview hash 기준이며 임의 계약 문서 전체를 자동 추적하지 않는다. sync 후 최신 계약 확인, 전체 테스트/submit·독립 증거·integrate gate 유지. 형식만 틀렸다고 정상 submit/evidence를 거부하지 않는다.
+
 ## 끝·중간 인계
 - **끝**: 남은 작업이 모두 COMPLETED·BLOCKED·CANCELLED.
 - **중간 인계**: 남은 일이 사용자 답(결정·승인)뿐이고 더 배정할 것이 없다. 기다리며 조회를 되풀이하지 않는다.

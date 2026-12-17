@@ -1295,6 +1295,27 @@ class TestVerifierAssignment(ModsCase):
         self.add("A")
         self.assertIn("VERIFYING", self.refused("start", "A", "--pool", "verify", "--agent", "v1"))
 
+    def test_retry_reason_recovery_after_start_and_second_verifier_refusal(self):
+        sha = self.submitted(risk="high", profile="standard")
+        self.ok("start", "A", "--pool", "verify", "--agent", "v1")
+        self.ok("start", "A", "--pool", "verify", "--agent", "v2")
+        notes = "src/a.py:1 expected 2 actual 1; repro unit-a; src/a.py:2 missing guard; repro unit-b"
+        verdict = self.ok("evidence", "A", "--verifier", "v1", "--verdict", "FAIL", "--sha", sha, "--notes", notes)
+        self.assertEqual(verdict["state"], "RETRY")
+        self.assertIn("RETRY", self.refused("evidence", "A", "--verifier", "v2", "--verdict", "FAIL", "--sha", sha, "--notes", "second finding"))
+        before = self.ok("next", "--pool", "implement")["attention"]
+        self.assertTrue(any(a["id"] == "A" and notes in a["why"] for a in before))
+        out = self.ok("start", "A", "--pool", "implement", "--agent", "impl")
+        self.assertEqual(out["marker"], "[auto-task id=A pool=implement attempt=2]")
+        task = self.state("A")
+        self.assertEqual(task["reason"], "")
+        self.assertTrue(any(e["sha"] == sha and e["verdict"] == "FAIL" and e["notes"] == notes
+                            for e in task["evidence"]))
+        self.assertTrue(any(h["to"] == "RETRY" and notes in h["reason"] for h in task["history"]))
+        self.assertEqual(len(task["evidence"]), 1)
+        self.assertIn("IMPLEMENTING", self.refused("start", "A", "--pool", "implement", "--agent", "duplicate"))
+        self.assertEqual(self.state("A")["attempts"], 2)
+
     def test_resubmit_needs_new_assignment(self):
         sha = self.submitted()
         self.ok("start", "A", "--pool", "verify", "--agent", "v1")
@@ -1595,6 +1616,45 @@ class TestAgentRules(unittest.TestCase):
                 "`done ID --close --notes 경로`",
                 "후속 단계가 있으면 일반 `done ID --notes 경로`",
                 "`done ID --close`",
+            ),
+        }
+        for rel, phrases in contracts.items():
+            with self.subTest(role=rel):
+                content = self.text(rel)
+                for phrase in phrases:
+                    self.assertIn(phrase, content)
+
+    def test_retry_context_contract(self):
+        """Static retry rules; model behavior is separately validated."""
+        contracts = {
+            "agents/manager.md": (
+                "`start` 전 사유·모든 차단 결함 확보",
+                "재작업 절에 따라 재배정",
+                "동일 살아 있는 agent·유효 문맥/계약 확인 시만 SendMessage Delta",
+                "새 marker·결함 전부·변경 조건",
+                "신규/유실/불확실/계약 변경은 전체 지시",
+                "`sched sync ID`부터",
+                "`start` 거부 시 Agent 호출 금지",
+            ),
+            "agents/implementer.md": (
+                "manager의 새 배정 marker·결함 전부·변경 조건",
+                "Delta는 동일 유효 문맥/계약일 때만",
+                "신규·compact·재시작·불확실·계약 변경은 전체 지시",
+                "부족하면 추측하지 않는다",
+                "최신 계약 재확인 → 수정 → 테스트 → submit",
+            ),
+            "skills/asterbraid-procedures/SKILL.md": (
+                "`start` 전에 확보",
+                "빈 reason은 오류 없음이 아니다",
+                "필요 시에만 `status --json`",
+                "해당 SHA evidence/history",
+                "이름/attempt만으로 문맥 유효성을 증명하지 않는다",
+                "신규 agent·compact·재시작·문맥 불확실·계약 변경",
+                "최초 지시의 필수 필드 전부",
+                "기존 결정/재등록 절차",
+                "과거 증거를 재사용하지 않는다",
+                "임의 계약 문서 전체를 자동 추적하지 않는다",
+                "형식만 틀렸다고 정상 submit/evidence를 거부하지 않는다",
             ),
         }
         for rel, phrases in contracts.items():
