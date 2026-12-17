@@ -896,6 +896,24 @@ class TestPreviewContract(ModsCase):
         self.assertIn("최신", self.refused("approve", "UI", "--version", "1", "--sha", shas[0][:12]))
         self.assertEqual(self.state("UI")["state"], "AWAITING_APPROVAL")
 
+    def test_approved_htm_reference_survives_dispatch(self):
+        self.add("UI", paths="ui/", preview=True)
+        self.ok("start", "UI", "--pool", "preview", "--agent", "designer")
+        file = self.tmp / "preview.htm"
+        file.write_text("<h1>Approved</h1>", encoding="utf-8")
+        self.ok("preview", "UI", "--file", str(file), "--summary", "approved htm")
+        state = self.state("UI")["preview"]
+        version = state["versions"][0]
+        self.assertTrue(version["file"].endswith(".htm"))
+        self.ok("approve", "UI", "--version", "1", "--sha", version["sha256"][:12], "--by", "tui")
+        started = self.ok("start", "UI", "--pool", "implement", "--agent", "impl")
+        preview = started["preview"]
+        selected = next(v for v in preview["versions"] if v["n"] == preview["approved"])
+        self.assertEqual(selected, version)
+        self.assertEqual((preview["approval"]["version"], preview["approval"]["sha256"]),
+                         (selected["n"], selected["sha256"]))
+        self.assertEqual(hashlib.sha256(Path(selected["file"]).read_bytes()).hexdigest(), selected["sha256"])
+
     def test_only_html_previews_are_registered(self):
         self.add("UI", paths="ui/", preview=True)
         self.ok("start", "UI", "--pool", "preview", "--agent", "designer")
@@ -1734,6 +1752,8 @@ class TestAgentRules(unittest.TestCase):
             "DECISIONS:",
             "결정 응답",
             "승인 번호의 실제 버전/해시",
+            "예시 marker 복사 금지",
+            "`preview.approved`에 맞는 `versions` 항목",
             "없음과 미확인 구분",
             "전체 head SHA",
             "`start` 배정 이름",
@@ -2024,7 +2044,7 @@ class TestAgentRules(unittest.TestCase):
             "skills/asterbraid-procedures/SKILL.md": (
                 "## 명령 예시",
                 "`sched decide add -h`",
-                "(`[{\"id\",\"title\",\"criteria\",\"paths\":[…],\"deps\":[…],\"risk\",\"profile\",\"preview\",\"needs_design\"}]`)",
+                "(`[{\"id\":\"A\",\"title\":\"Small change\",\"criteria\":\"Tests pass\",\"paths\":[\"src/a.py\"],\"deps\":[],\"risk\":\"low\",\"profile\":\"fast\",\"preview\":false}]`)",
                 "`sched decide add --id D-1 --title … --question … --kind K --tasks A,B --option \"A: …\" --option \"B: …\" --pros \"A: …\" --cons \"B: …\" --recommend A --why \"…\" [--hold merge] [--ask-user]`",
                 "`sched note --kind strategy|decision|tech|split|risk|milestone|blocker --text … [--task ID]`",
                 "기본 배정·검증·결정 규칙은 manager.md에 상시",
@@ -2062,8 +2082,23 @@ class TestAgentRules(unittest.TestCase):
                 for phrase in phrases:
                     self.assertIn(phrase, content)
         manager = self.text("agents/manager.md")
-        for example in ("(`[{\"id\",\"title\",\"criteria\",\"paths\":[…],\"deps\":[…],\"risk\",\"profile\",\"preview\",\"needs_design\"}]`)", "`sched decide add --id D-1 --title … --question … --kind K --tasks A,B --option \"A: …\" --option \"B: …\" --pros \"A: …\" --cons \"B: …\" --recommend A --why \"…\" [--hold merge] [--ask-user]`", "`sched note --kind strategy|decision|tech|split|risk|milestone|blocker --text … [--task ID]`"):
+        for example in ("(`[{\"id\":\"A\",\"title\":\"Small change\",\"criteria\":\"Tests pass\",\"paths\":[\"src/a.py\"],\"deps\":[],\"risk\":\"low\",\"profile\":\"fast\",\"preview\":false}]`)", "`sched decide add --id D-1 --title … --question … --kind K --tasks A,B --option \"A: …\" --option \"B: …\" --pros \"A: …\" --cons \"B: …\" --recommend A --why \"…\" [--hold merge] [--ask-user]`", "`sched note --kind strategy|decision|tech|split|risk|milestone|blocker --text … [--task ID]`"):
             self.assertNotIn(example, manager)
+
+    def test_approved_preview_guidance_and_valid_load_example(self):
+        skill = self.text("skills/preview-workflow/SKILL.md")
+        for phrase in ("\u0060preview.approved\u0060 번호", "\u0060preview.versions\u0060 항목",
+                       "\u0060file\u0060(.html 또는 .htm)", "\u0060sha256\u0060",
+                       "최신판을 임의 선택하지 않는다", "실제 해시를 대조",
+                       "누락·불일치 시 manager에게 보고하고 판정하지 않는다"):
+            self.assertIn(phrase, skill)
+        procedures = self.text("skills/asterbraid-procedures/SKILL.md")
+        example = re.search(r"\u0060sched load 파일\.json\u0060 \(\u0060(\[.*?\])\u0060\)", procedures)
+        self.assertIsNotNone(example)
+        specs = json.loads(example.group(1))
+        self.assertTrue(specs)
+        for spec in specs:
+            self.assertTrue(all(spec.get(k) for k in ("id", "title", "criteria", "paths")))
 
     def test_shared_rules_within_budget(self):
         """asterbraid.md는 모든 에이전트가 매번 읽는다(2026-11-26 크기가 상한). 늘리려면 다른 줄을 줄인다."""

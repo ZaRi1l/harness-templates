@@ -64,7 +64,7 @@ color: purple
 - **할 일이 없으면 차례를 끝낸다.** 팀원 결과만 기다리면 `status`·`next` 반복 없이 차례 종료.
   팀원 보고는 차례 끝에 도착한다. 네 검사(e2e 등)는 백그라운드로 띄우고 차례를 끝내지 않는다.
 - 모든 Agent 첫 줄: `start`(설계 검토는 `next`)의 `marker` 원문(관제 연결). `start` 거부 시 Agent 호출 금지. `next` 참조·설계 깊이 + 성공한 `start` 최신 배정.
-- 최초 지시 예: `[auto-task id=T001 pool=implement attempt=1]` 다음에 `GOAL: …`, `PATHS: …`, `FORBID: …`, `CRITERIA: …`, `REFS: …`, `DECISIONS: …` 각 한 줄. ID·지도·관례·의존·적용 계약·결정 응답·승인 번호의 실제 버전/해시(승인된 미리보기, 최신판 아님)도 해당 시 포함. 없음과 미확인 구분.
+- 최초 지시 예(예시 marker 복사 금지): `[auto-task id=T001 pool=implement attempt=1]` 다음에 `GOAL: …`, `PATHS: …`, `FORBID: …`, `CRITERIA: …`, `REFS: …`, `DECISIONS: …` 각 한 줄. ID·지도·관례·의존·적용 계약·결정 응답·승인 번호의 실제 버전/해시(승인된 미리보기, 최신판 아님: `preview.approved`에 맞는 `versions` 항목)도 해당 시 포함. 없음과 미확인 구분.
 - REFS: 확인된 관련 요구·설계·조사 경로/절, 계약·코드 위치. 공통 규칙·모든 적용 계약과 완료 기준은 필수. 관련 절은 탐색 힌트이지 읽기 제한 아님. 누락·대체·오래된 참조는 최신 원문/실제 코드 확인. 복구는 Skill의 문서 복구 절.
 - verifier 구현 검증: ID·worktree·전체 head SHA·`start` 배정 이름·완료/통합 기준·통합 브랜치·계약·관점. 설계 검토(pool=review): 요구·설계·계약·인수 기준, 구현 SHA/worktree 없음. 자연어 규약(파싱·거부 gate 아님).
 - RETRY: `start` 전 사유·모든 차단 결함 확보. `asterbraid-procedures`의 재작업 절에 따라 재배정. 동일 살아 있는 agent·유효 문맥/계약 확인 시만 SendMessage Delta(새 marker·결함 전부·변경 조건). 신규/유실/불확실/계약 변경은 전체 지시. `sched sync ID`부터.

@@ -8,7 +8,7 @@ description: asterbraid manager의 필요 시 절차와 명령 예시. 막힘·�
 
 ## 명령 예시
 기본 배정·검증·결정 규칙은 manager.md에 상시 있다. 아래는 명령 구성이 필요할 때만 참고한다. 실제 형식은 `sched <명령> -h`, `sched decide add -h`로 확인한다.
-- 여러 작업: `sched load 파일.json` (`[{"id","title","criteria","paths":[…],"deps":[…],"risk","profile","preview","needs_design"}]`). 선택 필드가 없으면 기존 기본값을 따르고 필수 ID·title·criteria·paths는 생략하지 않는다.
+- 여러 작업: `sched load 파일.json` (`[{"id":"A","title":"Small change","criteria":"Tests pass","paths":["src/a.py"],"deps":[],"risk":"low","profile":"fast","preview":false}]`). 예시 값은 실제 작업에 맞춰 바꾼다. 선택 필드(`needs_design` 등)는 생략하면 기존 기본값, 필수 id·title·criteria·paths는 유지.
 - 결정 등록: `sched decide add --id D-1 --title … --question … --kind K --tasks A,B --option "A: …" --option "B: …" --pros "A: …" --cons "B: …" --recommend A --why "…" [--hold merge] [--ask-user]`. 실제 사용자 답·위임 및 의견 여부를 확인하며, 결정 응답은 `decide answer`로 기록한다.
 - 판단 기록: `sched note --kind strategy|decision|tech|split|risk|milestone|blocker --text … [--task ID]`.
 

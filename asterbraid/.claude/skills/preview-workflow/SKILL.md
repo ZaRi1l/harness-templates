@@ -45,5 +45,5 @@ sched preview <작업 ID> --file <노트 폴더>/preview.html --summary "한 줄
 등록된 버전, 해시 앞 12자, 사용자가 정해야 할 점, 대안별 장단점과 추천. 승인은 사용자만 한다.
 
 ## verifier가 쓸 때
-- `sched status --json`의 `preview.approval`(버전·해시)과 `previews/<ID>/v<N>.html`을 연다. 파일 해시가 기록과 같은지 확인한다.
+- `sched status --json`의 `preview.approved` 번호에 해당하는 `preview.versions` 항목의 `file`(.html 또는 .htm)·`sha256`을 확인한다(최신판을 임의 선택하지 않는다). `preview.approval` 기록이 있으면 version·sha256도 일치해야 한다. 기록된 파일을 열어 실제 해시를 대조한다. 누락·불일치 시 manager에게 보고하고 판정하지 않는다.
 - 구현이 승인된 화면의 구성·문구·상태 전환·오류 처리와 맞는지 본다. 테스트가 통과해도 승인된 동작과 다르면 FAIL이다.

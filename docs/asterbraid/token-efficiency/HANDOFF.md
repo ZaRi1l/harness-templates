@@ -286,3 +286,9 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 | Claude Code Mod | 99 pass, 0 fail | 4.23s |
 
 총 1119회 실행 통과(환경 중복 포함). 기존 Skill 예시 이동/핵심 지침 및 실제 installer·model preset·혼합 선택·사용자 본문 keep·롤백 회귀 통과. M4-01~03 자동화 검증 완료. 4개 환경에서 혼합 status 8002 LF B/104행, brief 369 LF B/5행 유지. 실제 모델 E2E 및 실제 토큰 미검증. 다음 M5-01. 문서 전용 [skip ci], main 변경 없음.
+
+
+## 2026-12-17 — M5-01 전체 설계·코드 검토
+- Rev.4/Rev.5 및 M0~M4 변경 비교. [전체 검토](M5_REVIEW.md)에 영역별 근거·발견·한계 기록. sched.py cmd_status 바깥 기준 소스와 바이트 동일, 기존 상세/JSON/경고 및 검증/통합/설치/모델 코드 변경 없음.
+- 발견: 예시 marker 복사 방지, approved 버전의 실제 file/sha256(.htm 지원) 및 approval 일치 확인, 기존 load 예시의 불완전 JSON. 지침/기존 Skill 및 테스트를 수정. 실제 CLI .htm 승인/배정 회귀 1개, 정적 JSON/미리보기 지침 회귀 1개 추가. 사용자용 README/DESIGN 갱신.
+- Manager 11653 B/102행, 공통 6191 B/60행, 역할 frontmatter 유지. M4 CI 통과 후 변경은 아직 실제 Python 미실행, 중간 [skip ci]. M5-02 최종 전체 CI 수행 후 판정. 실제 모델 E2E와 토큰 실측 미검증. main 변경 없음.
