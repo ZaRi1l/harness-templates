@@ -211,3 +211,11 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - 기존 hook 경고, 장기 단계 이상, INDEX backlog 경고 테스트에서 brief 보존 검사 추가. M0 100 종료+2 활성 측정 fixture는 상세 8002 LF bytes/104행 및 빈 상세 138 bytes를 그대로 검증하고 brief 개별 행·집계·90% 이상 LF bytes 절감 조건, JSON 우선/상태·dashboard·HEAD 불변 검증 확대. 실제 측정값은 CI 로그 확인 전 미확정.
 - M2 마감 대비 sched.py cmd_status 외 바이트 동일 확인. M3-03은 테스트·문서만 변경, 상태/스키마/marker/검증/통합 gate/설정 및 다른 템플릿 불변. M3-01~03 구현 완료, 실제 Python 테스트 미실행. [skip ci] 없이 push하여 5 job 마감 CI 실행. 실제 LLM E2E/토큰 실측 미검증.
 - 다음: CI 결과/로그 확인, 실패 수정·재검증, M0/M3 동일 fixture 출력량 비교 후 마감, M4-01. main 수정 없음.
+
+
+## 2026-12-17 — M3 마감 CI 실패 수정 / 재검증
+- 최초 run [50067815229](https://github.com/ZaRi1l/harness-templates/actions/runs/50067815229), HEAD `5b2b1190e0d2fe88dca57b01b3bc70a2f0595535`. Ubuntu Python 3.12 로그: 253 tests, 2 failures. Mod 성공, 다른 job은 확인 시 진행 중. M3 완료 금지.
+- 실패 1: completed auto-preview followup fixture의 integrate REJECTED. 코드 확인 결과 통합은 정확한 SHA의 전체 PASS 또는 cached SKIP 보고서를 요구하고 HTML-only 변경은 기본 검증 relevance 필터에서 SKIP 가능. 기존 테스트는 상세 REJECTED 이유를 출력하지 않아 이 경로가 원인이라는 판단은 코드 근거의 진단이며 재실행으로 확인 필요. 테스트에서 실제 verifier의 --force 전체 검증, PASS/scope/commit 확인, evidence READY_TO_MERGE 확인, 통합 오류 원문 assertion을 추가. Gate 무변경.
+- 실패 2: 의존 작업은 READY로 등록되며 waiting_deps가 배정을 막는 기존 계약. fixture 기대값을 READY 126 + 실제 조사 필요 PENDING 1로 수정, 의존 작업이 ready_now에 없고 next waiting에서 선행 ID를 확인하며 모든 127개 비종료 행 보존 검증.
+- 실패 run에서도 M0 동일 fixture 측정 통과: Linux 혼합 상세 8002 LF B/104행, brief 369 LF B/5행(95.39% B 감소); 빈 상세 138 B/2행, brief 178 B/3행(초기화 정보 확보). 최종 4환경 성공 후 확정. 실제 토큰 절감 아님.
+- 수정 범위 테스트/문서만. 제품 코드·검증/통합 gate·설정·main 무변경. 새 커밋에서 [skip ci] 없이 전체 M3 재검증. Python 로컬 미실행. 기존 run은 concurrency 정책에 따라 취소될 수 있음. 새 CI 결과 확인 전 M4 진입 금지.

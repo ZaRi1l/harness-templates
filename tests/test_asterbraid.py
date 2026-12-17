@@ -701,12 +701,17 @@ class TestStatusBrief(ModsCase):
         plan.write_text(json.dumps(specs), encoding="utf-8")
         self.ok("load", str(plan))
         self.add("DEPENDENT", paths="dep/", deps="ACTIVE000")
+        self.add("NEEDS-RESEARCH", paths="research/", profile="research", risk="low")
         detail, brief, data = self.assert_read_only_views()
-        expected = {spec["id"] for spec in specs} | {"DEPENDENT"}
+        expected = {spec["id"] for spec in specs} | {"DEPENDENT", "NEEDS-RESEARCH"}
         self.assertEqual(self.rows(detail), expected)
         self.assertEqual(self.rows(brief), expected)
-        self.assertEqual(data["counts"], {"READY": 125, "PENDING": 1})
+        # Dependency waiting does not change READY to PENDING; dispatch enforces it.
+        self.assertEqual(data["counts"], {"READY": 126, "PENDING": 1})
         self.assertIn("← ['ACTIVE000']", brief)
+        self.assertNotIn("DEPENDENT", data["ready_now"])
+        waiting = self.ok("next", "--pool", "implement")["waiting"]
+        self.assertTrue(any(t["id"] == "DEPENDENT" and "ACTIVE000" in t["why"] for t in waiting))
 
     def test_pause_decisions_comments_and_delegation_remain_visible(self):
         self.add("A")
@@ -748,12 +753,19 @@ class TestStatusBrief(ModsCase):
         self.ok("decision-policy", "all")
         self.ok("approve", "UI", "--by", "manager")
         self.ok("start", "UI", "--pool", "implement", "--agent", "impl")
-        wt = self.worktree("UI", {"ui/index.html": "<h1>UI</h1>\n"})
+        wt = self.worktree("UI", {"ui/index.html": "<h1>UI</h1>\n"}, verify=False)
         self.ok("submit", "UI", cwd=wt)
         sha = self.repo.git("rev-parse", "HEAD", cwd=wt)
         self.ok("start", "UI", "--pool", "verify", "--agent", "v1")
-        self.ok("evidence", "UI", "--verifier", "v1", "--verdict", "PASS", "--sha", sha)
-        self.assertEqual(self.integrate("UI")[:2], (0, "MERGED"))
+        # HTML-only changes may be irrelevant to the fixture's normal test filter.
+        # Follow the real verifier contract: force a full run, never bypass the gate.
+        proc = self.repo.run("verify.py", args=("--target", str(wt), "--force"))
+        report = self.assertStatus(proc, "PASS", 0, cwd=wt)
+        self.assertEqual((report["scope"], report["commit"]), ("full", sha))
+        evidence = self.ok("evidence", "UI", "--verifier", "v1", "--verdict", "PASS", "--sha", sha)
+        self.assertEqual(evidence["state"], "READY_TO_MERGE")
+        code, status, output = self.integrate("UI")
+        self.assertEqual((code, status), (0, "MERGED"), output)
         feedback = "long followup text " * 20
         self.assertEqual(self.ok("revise", "UI", "--version", "1", "--feedback", feedback)["state"], "COMPLETED")
         detail, brief, _ = self.assert_read_only_views()
