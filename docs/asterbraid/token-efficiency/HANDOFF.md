@@ -89,3 +89,19 @@ Ubuntu 3.8 로그 236 tests in 280.918s, OK; Ubuntu 3.12 236 tests in 258.535s, 
 - status와 status --brief의 stdout 원본 바이트, LF 정규화 UTF-8 바이트, 행 수를 `TOKEN_EFFICIENCY_STATUS` JSON 로그로 기록. JSON 상태 집계, 활성 ID 표시, 조회 전후 state/dashboard 바이트 및 integration HEAD 불변 확인. M3/M5 동일 fixture 재사용. 전체 테스트 discover에 자동 포함.
 - 로컬 Python 3.13.5에서 신규 파일 `python -m py_compile` 성공(문법만). 원격 소스 checkout은 DNS 오류(128), archive 다운로드도 불가. 실제 CLI 시험 및 전체 회귀 미실행, 아직 측정값 없음. 기존 CI/제품 코드 수정 없음.
 - 다음 작업: 기존 Windows CI 완료 확인 → 측정 harness 포함 HEAD에서 M0 마감 CI 1회 실행(기준선 측정 필요에 따른 예외), 로그의 두 fixture 값과 전체 테스트 결과 기록 → M0 마감 → M1-01. 실제 모델 E2E는 인증 환경 부재로 미검증. 이전 지침량 수치는 유지.
+
+
+## 2026-12-17 — M0-02 완료 / M0 마감 CI 요청 (최신)
+- 기존 기준선 HEAD `4751f5f095ce1770e43d5116f2be0d51d81428a6`의 [run 50034846458](https://github.com/ZaRi1l/harness-templates/actions/runs/50034846458) 5개 job 모두 completed/success. 실제 로그 확인.
+| 환경 | 결과 | 실행 시간(테스트) |
+|---|---|---:|
+| Ubuntu 22.04 / Python 3.8 | 236 tests OK | 280.918s |
+| Ubuntu 22.04 / Python 3.12 | 236 tests OK | 258.535s |
+| Windows / Python 3.8 | 236 tests, job success | 883.079s |
+| Windows / Python 3.12 | 236 tests, job success | 1074.612s |
+| Claude Code 2.1.331 Mod | validate success, 99 pass / 0 fail | 7.21s |
+
+- M0-02 완료. 944 Python 테스트 실행 + 99 Mod 테스트 실행 = 1043건 통과(환경별 중복 실행 포함). 기준선 실패 없음.
+- M0-03: 측정 harness 포함 커밋 `4289c470cc9abddafbdb896be6162a0c83347cee`에서 제품 코드 변경 없음. 이 문서 전용 후속 커밋은 [skip ci]를 사용하지 않고 기존 push workflow를 실행하여 M0 최종 기준선을 확보한다. workflow 설정은 변경하지 않는다.
+- 이 커밋의 정확한 SHA 및 run ID는 Git 기록/Actions에서 확인한다. 현재 M0-03 실행 결과 미확인, 마일스톤 완료 처리 금지.
+- 다음: 새 run의 5개 job 최종 상태와 `TOKEN_EFFICIENCY_STATUS` 로그 2개 fixture × 4 환경 확인, 측정값 기록, 결함 발생 시 수정 및 재검증. 이후 M1-01. 실제 모델 E2E는 인증 환경 부재로 미검증. main 수정 없음.
