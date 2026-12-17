@@ -298,3 +298,19 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - M5-01 수정 HEAD `e50aec0eb9376ef7a5ba939f70e30812cd63d397` 기준 재확인. 기준 소스 `7a64f331d4d2855d572a96876f9660cc00361647`와 변경 파일 비교: 허용 범위 밖 없음. 모든 7개 agent frontmatter 원문 동일(모델/도구/격리/skills 등). 기존 workflow 그대로 사용. M4의 실제 1119회 통과 및 출력량 실측은 이전 코드 기준이며 최종 수정은 별도 검증 필요.
 - 이번 커밋은 HANDOFF만 갱신하고 [skip ci] 없이 push하여 정확한 최종 소스에 전체 CI를 실행한다. Ubuntu 22.04 및 Windows latest, Python 3.8/3.12 unittest 전체와 Claude Code 2.1.331 Mod validate/test. 신규 .htm 승인/배정 회귀 및 JSON 예시/승인 참조 지침 검사도 포함.
 - 상태: CI 실행 요청(PENDING). 실제 완료/성공 여부·테스트 수·실측 로그는 실행 결과 확인 후 기록한다. 실패 시 원인 분석·수정·전체 재검증. 결과 확인 전 M5-02 완료 처리 및 출시 검증 완료 금지. M5-03 실제 모델 E2E는 별도 인증/실행 환경 필요, CI Mod 테스트를 모델 E2E로 간주하지 않는다. main 수정 없음.
+
+
+## 2026-12-18 — M5-02 최종 CI 완료 / M5-03 실행 환경 점검
+검증 HEAD `f2eeeb6c84c0bcb200f92f9f3d8e69c0a33aa899`, [run 50083435565](https://github.com/ZaRi1l/harness-templates/actions/runs/50083435565). 5개 job completed/success, 실제 로그 확인.
+| 환경 | 결과 | 시간 |
+|---|---|---:|
+| Ubuntu 22.04 / Python 3.8 | 257 tests OK | 299.466s |
+| Ubuntu 22.04 / Python 3.12 | 257 tests OK | 293.076s |
+| Windows / Python 3.8 | 257 tests OK | 831.749s |
+| Windows / Python 3.12 | 257 tests OK | 918.550s |
+| Claude Code Mod | 99 pass, 0 fail | 3.87s |
+
+총 1127회 실행 통과(환경 중복 포함), 신규 .htm 및 JSON 예시 검사 모두 통과. 혼합 상세 8002 LF B/104행, brief 369 LF B/5행 유지. M5-02 완료.
+- M5-03: 환경 실제 점검에서 claude/gh 없음, 직접 GitHub DNS 실패, 지정 인증/라우팅 환경 변수 미설정. 실제 모델 E2E 0회, BLOCKED. 모델 인증을 가정하거나 비밀을 노출하거나 유료 호출을 대신 실행하지 않는다.
+- [M5_E2E_RUNBOOK.md](M5_E2E_RUNBOOK.md): 정확한 baseline/candidate SHA, 별도 프로젝트 fixture/정답, 8개 시나리오, 동일 모델·캐시 조건/반복, 전체 사용량 및 품질 기록 계약을 준비. 실행 절차 자체는 아직 실제 CLI로 검증하지 않았다. 사용자 환경에서 수행 후 결과 필요.
+- 다음: M5-04 기존 실측 바이트 및 검증 결과 분석 가능, 실제 토큰 비교는 BLOCKED 유지. M5-05 최종 보고에서 자동화 검증 완료와 실제 모델 검증 미완료 구분. 이번 커밋 문서만 [skip ci], main 수정 없음.
