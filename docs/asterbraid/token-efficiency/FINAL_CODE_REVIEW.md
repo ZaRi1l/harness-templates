@@ -1,0 +1,23 @@
+# Rev.5 — 최종 코드 수정 계획 상세 검토
+2026-12-17. DESIGN.md 및 IMPLEMENTATION_PLAN.md Rev.4의 보완 문서. 충돌할 경우 이 문서의 세부 조건을 우선한다. 제품 코드 미수정, 테스트 미실행. 기준 소스 7a64f331d4d2855d572a96876f9660cc00361647.
+## M1: 실제 함수 계약 및 메시지
+- sched.py cmd_next(136~155)는 dispatch의 brief에 design_depth를 추가하고 map/conventions 및 attention을 반환한다. cmd_start(158~227)는 최신 배정 상태·attempt·marker 및 조사/설계 output을 반환하나 map/conventions/design_depth를 모두 반환하지 않는다. 따라서 next의 참조·설계 깊이 + 성공한 start의 최신 배정 정보를 결합한다. start가 거부되면 Agent 호출 금지. marker는 반환 원문 첫 줄, 대시보드 core.ts parseMarker 변경 금지. 모든 역할의 필수 정보는 기존 규약 보존. verifier의 구현 검증은 full SHA/worktree/assigned name/criteria/view 필수, pool=review는 worktree/SHA 없는 별도 설계 검토(요구·계약·인수 기준); 혼동 금지. 승인 미리보기는 latest가 아니라 approved 번호에 대응하는 실제 version/hash.
+- sched_rules.py transition(148~157 부근)은 reason을 새 reason으로 덮어쓴다. cmd_start의 IMPLEMENTING 전이는 reason 없이 호출한다. RETRY의 원인과 모든 차단 결함은 next/기존 verifier 보고에서 start 전에 확보. start 후 빈 reason을 오류 없음으로 해석 금지. 실패 증거 notes에는 모든 차단 결함의 재현 가능한 핵심(파일:줄, 원인, 기대/실제, 재현) 보존, 원시 로그 복제는 불필요. 새 시스템 없이 status --json에서 해당 SHA의 기록된 evidence/history를 복구할 수 있으나 평소 불필요한 조회 금지. 복구 자료 부족 시 전체 지시 및 필요한 원본을 확보할 때까지 추측 금지. 같은 agent 이름/attempt만으로 문맥 유효성을 증명할 수 없음. 불확실하면 짧지만 완전한 지시(기존 marker, 목표/경로/금지/기준/계약/결정/실패) 재전달. 계약 변경 시 기존 결정/재등록 절차 준수; 기준 변경을 메시지만으로 처리하거나 검증 증거를 재사용하지 않는다. criteria_version은 verify.py/설정/criteria/승인 preview hash를 해시하며 임의 문서 전체를 자동 추적하지 않는다.
+- Implementer 보고: submit 실제 반환 state와 full SHA, worktree/branch/변경 파일 중 Manager가 아직 모르는 정보, 실행 명령·결과 줄, 남은 문제·프로세스. SUBMITTED는 보고 라벨이지 state가 아님. VERIFYING/READY_TO_MERGE 가능. submit 거부/Hook 이후 HEAD 변경은 완료로 보고하지 않는다.
+- Verifier의 evidence는 판정·SHA·범위·notes를 저장하지만 결과는 id/state/valid_pass/required만 반환. 독립 결과, 재현, 모든 차단 결함 전달 유지. 다른 verifier의 FAIL로 이미 RETRY가 되어 evidence가 거부될 수 있음. 거부된 증거를 성공처럼 보고하거나 재배정 없이 강제 기록하지 말고 실제 판정·SHA·발견 사항·거부 사유를 Manager에 전달한다.
+- Architect/Researcher: cmd_done --close는 파일 존재를 검사하나 일반 done은 notes 경로를 넣기만 한다. Manager가 산출물 존재/필요 내용 확인 후 기존 done 및 커밋. 파일 쓰기 실패 시 전체 원문과 사유 보고, 기존 procedures 복구 유지. 요약만 온 경우 요약을 완전한 계약으로 간주하지 않고 원문 재요청. Designer/Explore는 이미 간략하면 무변경.
+## M2: 작업별 문서 탐색
+- manager 요구 문서 절 및 각 역할 순서의 기존 규칙을 교체/축약, 공통 규칙/적용 계약과 관례 우선. 관련 절 지정은 힌트이며 강제 제한 아님. 문서 대체·누락 시 추가 탐색. 신규 ctx 파일/파서/명령 없음.
+- Implementer는 재작업 시 sync 후 최신 계약 재확인, 신규 작업은 필요한 문서 없을 때 sync. sync 충돌 기존 절차 유지. Verifier는 읽기 전용이므로 sync/checkout/merge를 시키지 않는다. 검증 대상 SHA와 계약이 일치하는지 확인하고 누락/불일치면 보고, Manager가 기존 절차로 동기화·재제출/재배정. Architect/Researcher/Designer의 역할 경계 유지.
+## M3: cmd_status 수정 명세
+- sched.py 678~724: JSON early return 보존. 기존 브랜치/슬롯 출력 및 기존 행 포맷 재사용, brief일 때 counts와 completed/cancelled 숫자 표시, visible_tasks = [t for t in tasks if t["state"] not in ("COMPLETED","CANCELLED")]; 일반 status는 tasks 전부. ready_now 및 모든 기존 pause/away/policy/decision/comments/anomalies/backlog/settings warnings 보존. 빈 brief에서도 초기화 판별에 필요한 정보 제공. JSON+brief는 기존 JSON 우선. 신규 상태 enum/스키마 변경 없음.
+- cmd_revise(373~396)는 자동 승인 후 이미 완료된 작업에도 followup=True를 남길 수 있음. 완료 행을 숨겨도 attention(st)의 PREVIEW_FOLLOWUP 항목을 brief에서 별도로 식별 가능하도록 표시(작업 ID와 후속 요청 존재, 상세는 기존 next; 긴 원문 중복 출력 지양). AWAITING_APPROVAL은 개별 행 그대로. 기존 decision/RETRY 경고 중복 추가하지 않음. 설계 검토 대기는 기존 PENDING 및 next review 경로 유지.
+- 최초 Manager의 startup/recover, TaskStop 및 deps 완료 판단, 최종 cleanup/결정 처리에 필요한 상세 status/JSON 조회는 유지. brief는 일상 요약/SessionStart 중심; 기존 read-only 조회의 잠금 등 일시 동작 허용, state/dashboard/HEAD 변경 금지. 반복 polling 금지.
+- verify.py tail과 log 보존 및 --force, integrate.py는 변경하지 않는다. 구현 탐색은 통계/관련 부분 우선, verifier 전체 diff(큰 경우 여러 구간으로 전체 확인) 및 강제 테스트 유지. 로그 원문 필요 시 확인.
+## M4: 프롬프트 경량화
+각 M1~M4 커밋에서 TestAgentRules의 기존 문구와 예산(Manager 109줄/11971, 공통 61줄/6474 CRLF 보정) 준수. 모델 frontmatter, tools/disallowedTools/skills/isolation 및 사용자 설정 보존. 기존 Skill로 불필요한 세부 설명만 이동; 기본 절차나 과거 회귀 방지 규칙은 상시 유지. 사용자 수정 agent는 installer plan의 keep 경로로 보호, 강제 replace 기본 사용 금지. 단순 문장 축약만으로 토큰 절감 단정 금지.
+## 세부 테스트
+- TestStatusBrief: 빈/전부 종료/혼합/미완료만/100개 이상 완료와 소수 활성/완료된 자동 승인 작업의 followup/승인 대기/RETRY·BLOCKED 이유/pause·away·all/열린 결정·의견/장기·backlog·hook 경고. 비교: 상세 행 유지, --json 및 --json --brief 호환, state/dashboard/Git HEAD read-only. fixture 생성은 기존 helper 재사용 또는 테스트 전용 상태 fixture, 제품 gate 우회하지 않음. 비동기 시간 지표는 결정적 fixture 사용.
+- 추가 회귀: retry start 후 reason 초기화에도 결함 전달; stale marker/거부된 start; 신규 agent 전체 지시; 실제 SHA 변경·evidence 거부·다중 verifier FAIL; 파일 저장 실패 및 일반 done/close; 승인 최신/승인 버전 차이; verifier sync 금지. 프롬프트 규칙 검사는 정적 검사이고 실제 행동은 E2E로 별도 확인.
+- 모델 E2E 기준선은 가능하면 M0에서 먼저 동일 작업으로 확보. 같은 CLI/모델/설정/검증 기준, 캐시 조건 분리, 복수 반복, 총 작업 완료까지 사용량과 추가 호출·재작업·결함 탐지·실패율 비교. 기존 Mod의 최근 요청 토큰과 누적 토큰 구분. 인증/사용량 미제공 시 미검증 표기, 출시 검증 완료로 단정 금지.
+- 개발 순서 M0→M1→M2→M3→M4→M5 유지, M1~M4 각 단계에서 필수 규칙과 예산 및 관련/전체 회귀 테스트 확인. 변경 효과 없는 파일은 수정하지 않는다. 이 검토는 문서만 갱신한다.
