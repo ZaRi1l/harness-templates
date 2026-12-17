@@ -147,3 +147,16 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - cmd_start가 reason을 초기화하는 실제 코드, attention/criteria_version, 다중 verifier 거부 경로를 재확인. 회귀 테스트 두 개 추가: 정적 문맥 복구 규약, 실제 CLI에서 RETRY reason 초기화 후 evidence/history 복구와 두 번째 verifier/중복 배정 거부 검증. Python 테스트는 아직 미실행.
 - M1 전체 정적 대조: 기존 M1-01/02 계약 문구와 Manager 필수 문구 보존, 변경 파일의 frontmatter 동일, Manager 11817 B/101행(상한 11971/109), 공통 6470 B/61행(상한 6474/61). scheduler/상태/marker/검증 및 통합 gate/모델·권한/Mod/다른 템플릿 변경 없음. 세부 복구 규칙을 기존 Skill에 둔 것은 예산 준수 목적.
 - M1-01~03 구현 완료, M1 전체 자동화 검증 PENDING. 이 커밋은 [skip ci] 없이 push하여 마감 CI를 실행한다. 실제 LLM E2E/토큰 절감 미검증. 다음: 이 HEAD의 CI 5개 job 및 로그 확인, 결함 수정/재검증, M1 마감 기록 후 M2-01. main 수정 금지.
+
+
+## 2026-12-17 — M1 마감 완료
+검증 HEAD `ad8a7271b8125bcabd0ee804ea72ba3b8e688561`, [run 50055933441](https://github.com/ZaRi1l/harness-templates/actions/runs/50055933441). 5개 job completed/success, 실제 로그 확인.
+| 환경 | 결과 | 테스트 시간 |
+|---|---|---:|
+| Ubuntu 22.04 / Python 3.8 | 241 tests OK | 287.316s |
+| Ubuntu 22.04 / Python 3.12 | 241 tests OK | 268.774s |
+| Windows / Python 3.8 | 241 tests OK | 1009.258s |
+| Windows / Python 3.12 | 241 tests OK | 912.426s |
+| Claude Code Mod | 99 pass, 0 fail | 5.08s |
+
+총 1063회 테스트 통과(환경 중복 포함). M1 신규 정적 규약 3개 및 실제 retry/evidence 복구 CLI 회귀 1개, 기존 전체 회귀 통과. 출력량 fixture는 M0와 동일(혼합 status/brief 8002 LF B, 104행, 빈 brief 0 B). M1-01~03 자동화 검증 완료. 실제 모델 E2E/토큰 실측은 여전히 미검증. 다음 M2-01. 문서 전용 [skip ci], main 수정 없음.
