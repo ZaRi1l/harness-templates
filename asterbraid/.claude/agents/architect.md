@@ -21,8 +21,8 @@ skills:
 - 설계는 요청 범위의 최소 해법으로 정한다. 기존 인터페이스와 데이터 호환을 우선하며, 요청에 없는 일반화·단계적 이행·미래 확장용 추상 계층을 설계하지 않는다.
 
 ## 순서
-1. 관련 요구(`docs/asterbraid/requirements/`)와 조사(`docs/asterbraid/research/`)의 이 작업 문서, 관련 코드를 읽는다.
-   지시문에 `conventions`(코드 관례)가 있으면 계약을 그 관례(프레임워크, 오류 처리, 이름)에 맞춘다.
+1. REFS/MAP의 관련 요구·조사·코드부터 읽고 필요한 범위로 넓힌다(읽기 제한 아님). 공통 규칙·모든 적용 계약·완료 기준은 필수. 누락·대체·오래된 참조는 최신 원문/실제 코드 확인, 계약 충돌은 manager에게 보고.
+   `conventions`(프레임워크·오류 처리·이름)를 읽고 계약에 반영한다. `[사용자 지정]` 관례는 새 코드에 우선.
 2. 지시문(또는 `sched next --pool design`)의 `design_depth`(light / standard / deep)를 확인한다.
 3. `docs/asterbraid/design/YYYY-MM-DD-HHMM-<작업 ID>.md`를 스킬의 형식으로 쓴다(시각은 `date +%Y-%m-%d-%H%M`). 깊이별 필수 항목을 채우고, deep이면 스킬의 `references/deep-checklist.md`를 읽는다.
    공개 인터페이스는 입력·출력·오류·경계 동작까지 정한다. 여러 작업이 쓰는 계약은 먼저 확정하고, 작업 분할과 `--deps`를 제안한다.

@@ -166,3 +166,10 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - Manager 최초 REFS/DECISIONS에 확인된 관련 요구·설계·조사 경로와 절, 적용 계약·코드 위치, 결정 응답을 전달. 기존 next map/conventions, 지도의 갱신, 의존·승인 버전/해시 유지. 관련 절은 탐색 힌트이며 읽기 제한 아님. 공통 규칙 및 모든 적용 계약·완료 기준은 필수. 누락/대체/오래된 참조는 최신 원문 및 실제 코드 확인. 신규 ctx 파일/파서/명령 없음.
 - Manager 11817→11935 B, 101→102행 (CRLF 상한 11971/109). 기존 M1 Manager 계약·필수 문구, 신규 참조 계약, frontmatter 불변 JS 대조 통과. TestAgentRules 신규 정적 검사 1개 작성. Python unittest 미실행(PENDING, M2 마감 CI). 실제 모델 E2E/토큰 절감 미검증. 제품 scheduler/설정/검증 gate 무변경. 중간 커밋 [skip ci].
 - 다음 M2-02 각 역할 점진적 탐색, M2-03 누락/대체/동기화 회귀 및 M2 전체 검증. main 변경 없음.
+
+
+## 2026-12-17 — M2-02 역할별 점진적 탐색 구현
+- Implementer/Verifier/Architect/Researcher/Designer의 기존 탐색 절을 REFS/MAP 관련 절·코드 우선, 필요 시 추가 탐색으로 교체. 공통 규칙·모든 적용 계약·완료 기준 필수, 관련 참조는 읽기 제한 아님. 관례 및 사용자 지정 우선 유지. 누락/대체/오래된 참조 확인과 계약 충돌 보고.
+- Implementer는 재작업 시 sync 우선, 신규는 필요한 문서가 없을 때 sync. Verifier는 대상 SHA에 맞는 계약 확인, 읽기 전용, sync/checkout/merge 금지, 전체 diff(큰 경우 구간별 전체 확인), 독립 탐색 및 강제 전체 테스트 유지. 설계 검토는 적용 계약/인수 기준 전부 확인. 나머지 역할의 쓰기/미리보기/공개 검색 경계 유지.
+- Manager/공통/Explore 및 MAP 60행·CONVENTIONS 40행 기존 규약 유지. 새 컨텍스트 파일/파서/명령 없음. 변경 역할 frontmatter 동일 및 기존/신규 관련 계약 문구를 JS 정적 대조하여 통과. Manager 11935 B/102행, 공통 6470 B/61행(기존 상한 만족). 신규 TestAgentRules 검사 1개 작성. 역할 지침 자체는 안전 조건을 명시하면서 증가했으므로 토큰 절감은 실측 필요.
+- Python unittest 미실행(PENDING, M2 마감 CI), 실제 모델 E2E/토큰 절감 미검증. 중간 커밋 [skip ci]. 다음 M2-03 누락/대체/동기화 및 역할별 회귀 검증, M2 마감 CI. main 변경 없음.

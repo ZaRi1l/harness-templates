@@ -1680,6 +1680,62 @@ class TestAgentRules(unittest.TestCase):
         ):
             self.assertIn(phrase, m)
 
+    def test_role_progressive_context_contract(self):
+        """Reference hints are not read limits or verification shortcuts."""
+        contracts = {
+            "agents/implementer.md": (
+                "재작업/충돌이면 2의 sync부터",
+                "신규 작업은 필요한 문서가 worktree에 없을 때 `sched sync`",
+                "공통 규칙·모든 적용 계약·완료 기준·`conventions`는 필수",
+                "MAP/REFS의 관련 절과 코드부터",
+                "참조 범위는 힌트이며 읽기 제한 아님",
+                "계약 누락·충돌은 추측하지 말고 manager에게 보고",
+                "최신 계약 재확인 → 수정 → 테스트 → submit",
+                "`[사용자 지정]` 관례를 새 코드에 우선",
+            ),
+            "agents/verifier.md": (
+                "diff <통합 브랜치>...HEAD`를 모두 읽는다",
+                "크면 구간별로 전체 확인",
+                "전체 diff·독립 탐색·완료 기준·테스트 약화 검사 생략 금지",
+                "공통 규칙·모든 적용 계약·완료 기준은 필수",
+                "검증 대상 SHA에 맞는 원문",
+                "확인 불가 시 판정하지 말고 manager에게 보고",
+                "`sync`·checkout·merge 금지",
+                "적용 계약·인수 기준은 전부 확인",
+                "--force`로 전체 테스트를 다시 돌린다",
+            ),
+            "agents/architect.md": (
+                "REFS/MAP의 관련 요구·조사·코드부터",
+                "공통 규칙·모든 적용 계약·완료 기준은 필수",
+                "누락·대체·오래된 참조는 최신 원문/실제 코드 확인",
+                "계약 충돌은 manager에게 보고",
+                "`conventions`",
+                "`[사용자 지정]` 관례는 새 코드에 우선",
+            ),
+            "agents/researcher.md": (
+                "REFS/MAP의 관련 절·코드부터",
+                "필요한 범위로 넓힌다(읽기 제한 아님)",
+                "공통 규칙·모든 적용 계약·완료 기준 확인",
+                "누락·대체·오래된 참조는 최신 원문/실제 코드 확인",
+                "60줄 이내",
+                "40줄 이내",
+                "[사용자 지정]",
+            ),
+            "agents/designer.md": (
+                "REFS/MAP의 관련 요구·설계·코드부터",
+                "필요한 범위로 넓힌다(읽기 제한 아님)",
+                "공통 규칙·모든 적용 계약·완료 기준 및 적용 관례 확인",
+                "누락·대체·오래된 참조는 최신 원문/실제 코드 확인",
+                "미리보기 파일은 노트 폴더에 만든다",
+                "제품 코드와 저장소 안 파일을 수정하지 않는다",
+            ),
+        }
+        for rel, phrases in contracts.items():
+            with self.subTest(role=rel):
+                content = self.text(rel)
+                for phrase in phrases:
+                    self.assertIn(phrase, content)
+
     def test_shared_rules_within_budget(self):
         """asterbraid.md는 모든 에이전트가 매번 읽는다(2026-11-26 크기가 상한). 늘리려면 다른 줄을 줄인다."""
         r = self.text("asterbraid.md")
