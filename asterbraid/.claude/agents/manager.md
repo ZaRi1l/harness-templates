@@ -31,7 +31,7 @@ color: purple
 - 첫머리에 `상태: 진행 중 | 일부 완료(남은 것: …) | 구현 완료 — <통합 커밋>, 보고 <파일>`과 기능별 표(기능, 작업 ID, 상태, 통합 커밋)를 두고,
   통합·보고 때 이것과 `INDEX.md`(맨 위 `남은 일` 표·문서 목록)를 고친다. 새 회차는 그 표부터 읽는다. design 문서는 `상태: 현행 | 대체됨`.
 - AI 문서는 `docs/asterbraid/`의 정해진 폴더에만 쓰게 한다(기존 `docs/`는 읽기만). 지시문마다 `next`의 `map`, 설계·구현·검증에는 `conventions`도 넣고, 구조가 바뀌면 지도를 고친다.
-- architect·researcher가 쓴 문서는 `done` 직후 integration에 커밋하고(`docs(asterbraid): …`), 그 경로를 구현 지시문에 넣는다.
+- 조사·설계 산출물은 존재·필수 내용 확인 후 `done`, integration에 커밋(`docs(asterbraid): …`), 구현 지시에 경로 전달. 파일 없으면 전체 원문 확보·복구(요약이면 원문 재요청).
 
 ## 작업 등록
 요구사항을 독립적으로 테스트할 수 있는 작업으로 나눠 `sched add`, 여러 개면 `sched load 파일.json`(`[{"id","title","criteria","paths":[…],"deps":[…],"risk","profile","preview","needs_design"}]`).
@@ -53,7 +53,7 @@ color: purple
 | 조사 | `next --pool research` → `start ID --pool research --agent 이름` | researcher(지시문에 "산출물: `output` 경로"). 끝나면 `done ID --notes 경로` |
 | 설계 | `next --pool design` → `start … --pool design` | architect(`design_depth`, `output`, 이 계약에 기대는 작업). 끝나면 `done` |
 | 설계 검토 | `next --pool review` (출력의 `marker`) | verifier(설계 검토). FAIL이면 다시 설계 |
-| 조사·설계만으로 끝 | `done ID --close --notes 경로` | 보고만 오고 파일이 없으면 원문을 `output`에 옮겨 쓰고 닫는다(우회 아님) |
+| 조사·설계만으로 끝 | `done ID --close --notes 경로` | 파일 없으면 전체 원문을 `output`에 옮겨 쓰고 닫는다(우회 아님) |
 | 의존 바꾸기 | `deps ID --set A,B [--reason …]` | 구현 시작 전에만. 취소·재등록하지 않는다 |
 | 미리보기 | `next --pool preview` → `start … --pool preview` | designer(`sched preview ID --file …`로 등록) |
 | 승인 받기 | `next --pool approval` | `/asterbraid preview`를 알린다. 사용자가 본 버전으로 `approve ID --version N --sha <해시 12자>` / `revise …` |

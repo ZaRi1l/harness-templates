@@ -132,3 +132,11 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - 대상: `asterbraid/.claude/agents/manager.md`, `tests/test_asterbraid.py`의 TestAgentRules에 정적 계약 검사 추가. 최초 지시의 marker 원문, start 거부 시 호출 금지, next 참조/설계 깊이와 최신 배정 결합, GOAL/PATHS/FORBID/CRITERIA/REFS/DECISIONS, 결정 응답·승인 버전/해시, 검증과 설계 검토 구분 명시. 기존 역할별 지시 표, 재작업 규약(M1-03 대상), 권한·모델 frontmatter 및 scheduler/Mod/설정 불변.
 - 기존 설명의 의미를 유지하며 일부 표현을 압축. Manager 11844→11758 UTF-8 B, 101→101행, CRLF 11945→11859 B (상한 11971 B/109행). 기존 TestAgentRules의 Manager 필수 문구 및 신규 계약 문구, frontmatter 동일성, 크기 조건을 JS 정적 대조하여 통과. Python unittest 실제 실행은 아님.
 - M1-01 구현/정적 검토 완료, 실제 관련/전체 자동화 테스트는 PENDING(로컬 환경 제한, M1 마감 CI에서 검증). 실제 LLM 지시 수행·토큰 절감 미검증. 중간 커밋 [skip ci], main 변경 없음. 다음 M1-02 역할별 보고 최적화, 이후 M1-03 및 M1 통합/CI. 커밋 SHA는 Git 기록 확인.
+
+
+## 2026-12-17 — M1-02 역할별 결과 보고 구현
+- Implementer: 실제 submit 반환 state/거부/BLOCKED, 전체 제출 SHA, 테스트 명령/결과, 남은 문제·프로세스, manager가 아직 모르는 작업 정보. 제출 거부/Hook 뒤 HEAD 변경은 완료 아님.
+- Verifier: 독립 판정, 전체 SHA(설계 검토는 문서 경로), 범위, 명령/직접 재현, 모든 차단 결함의 파일:줄·원인·기대/실제·재현을 evidence notes와 보고에 유지. evidence/design-review 실제 기록 여부 및 거부 사유 보고, 강제 기록/보고로 증거 대체 금지.
+- Architect/Researcher: 산출물 저장 확인 후 경로·결론·불확실성·분할/의존·결정만 보고. 실패 시 전체 원문과 사유. Manager 및 기존 procedures: 파일 존재/필수 내용 확인, 요약만 오면 원문 재요청, 원문 복구 후 일반 done과 조사·설계 전용 close를 구분. 기존 절차의 조건 누락을 보완. Designer/Explore는 기존 간결 보고 유지(무변경).
+- 코드 근거: cmd_submit은 brief(t) 및 실제 VERIFYING/READY_TO_MERGE, cmd_evidence는 id/state/valid_pass/required(거부 가능), cmd_done 일반 경로는 파일 존재를 검사하지 않음. 제품 scheduler·verify·integrate·Mod·모델 및 권한 frontmatter 불변.
+- TestAgentRules 정적 결과/복구 계약 검사 추가. JS로 새 문구 및 기존 일부 필수 문구, frontmatter 동일성, 지침 크기 검사 통과. Manager 11921 B/101행 (CRLF 상한 11971/109), 공통 6470 B/61행(상한 6474/61). Python unittest 실제 실행은 아님; M1 마감 CI에서 전체 검증 PENDING. 실제 LLM E2E/토큰 절감 미검증. 중간 커밋 [skip ci]. 다음 M1-03. main 수정 없음.

@@ -35,4 +35,6 @@ color: green
 7. 종료하면 SubagentStop Hook이 이 worktree를 테스트한다. FAIL이면 고쳐서 커밋하고 다시 `sched submit`.
 
 ## 보고
-worktree 경로, 브랜치, head 커밋, 변경 파일, 실행한 테스트와 결과 줄, submit 결과, 남긴 프로세스(없음), 남은 문제.
+- RESULT: 실제 `submit` 반환 state(VERIFYING/READY_TO_MERGE), 또는 거부 사유/BLOCKED. 작업 ID·전체 제출 SHA. 제출 거부나 Hook 이후 HEAD 변경은 완료로 보고하지 않는다(재제출 필요).
+- TESTS: 실행 명령·결과 줄. ISSUES: 남은 문제·프로세스(없으면 없음).
+- FILES: manager가 아직 모르는 worktree 경로·브랜치·변경 파일. 이미 아는 정보와 원시 로그는 반복하지 않는다.

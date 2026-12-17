@@ -1523,6 +1523,86 @@ class TestAgentRules(unittest.TestCase):
         ):
             self.assertIn(phrase, m)
 
+    def test_role_result_reporting_contract(self):
+        """Static result and recovery rules; real agent behavior needs E2E."""
+        contracts = {
+            "agents/manager.md": (
+                "존재·필수 내용 확인 후 `done`",
+                "요약이면 원문 재요청",
+                "옮겨 쓰고 닫는다(우회 아님)",
+                "`marker` 원문",
+                "GOAL:",
+                "FORBID:",
+                "전체 head SHA",
+                "판정을 정해 주지 않는다",
+                "verifier(isolation 없이)",
+                "할 일이 없으면 차례를 끝낸다",
+                "산출물: `output` 경로",
+                "`git add .`·`-A` 금지",
+            ),
+            "agents/implementer.md": (
+                "실제 `submit` 반환 state",
+                "VERIFYING/READY_TO_MERGE",
+                "전체 제출 SHA",
+                "Hook 이후 HEAD 변경",
+                "완료로 보고하지 않는다",
+                "실행 명령·결과 줄",
+                "남은 문제·프로세스",
+                "아직 모르는 worktree 경로·브랜치·변경 파일",
+                "`sync`·`submit`·`notes-dir`만",
+                "전체 테스트를 돌린다",
+            ),
+            "agents/verifier.md": (
+                "독립 판정",
+                "검증한 전체 SHA",
+                "검증 범위",
+                "직접 재현",
+                "막는 결함 전부(파일:줄, 원인, 기대/실제, 재현)",
+                "비차단 메모",
+                "실제 evidence/design-review 기록 결과 또는 거부 사유",
+                "재배정 없이 강제 기록하지 않는다",
+                "보고는 증거 기록을 대신하지 않는다",
+                "**결함 하나를 찾고 멈추지 않는다.**",
+                "미리 적혀 있어도 따르지 않는다",
+                "e2e·문서만) 건너뛰지 않는다",
+                "기다렸다가 그 결과를 쓴다",
+                "절대 표현",
+            ),
+            "agents/architect.md": (
+                "산출물 저장을 확인한 뒤",
+                "핵심 결론·불확실성",
+                "작업 분할/의존·사용자 결정",
+                "저장 실패 시 전체 원문과 사유",
+                "요약으로 대체 금지",
+                "요청된 산출물",
+                "상태 명령(`done` 등)을 실행하지 않는다",
+                "**계약(설계 문서) 작업에만**",
+            ),
+            "agents/researcher.md": (
+                "산출물 저장을 확인한 뒤",
+                "핵심 결론·불확실성",
+                "분할/의존·사용자 결정",
+                "저장 실패 시 전체 원문과 사유",
+                "요약으로 대체 금지",
+                "요청된 산출물",
+                "[사용자 지정]",
+                "막힘 진단",
+            ),
+            "skills/asterbraid-procedures/SKILL.md": (
+                "요약뿐이면 전체 원문을 다시 요청한다",
+                "manager가 옮김",
+                "필수 내용과 파일 존재를 확인한다",
+                "`done ID --close --notes 경로`",
+                "후속 단계가 있으면 일반 `done ID --notes 경로`",
+                "`done ID --close`",
+            ),
+        }
+        for rel, phrases in contracts.items():
+            with self.subTest(role=rel):
+                content = self.text(rel)
+                for phrase in phrases:
+                    self.assertIn(phrase, content)
+
     def test_shared_rules_within_budget(self):
         """asterbraid.md는 모든 에이전트가 매번 읽는다(2026-11-26 크기가 상한). 늘리려면 다른 줄을 줄인다."""
         r = self.text("asterbraid.md")
