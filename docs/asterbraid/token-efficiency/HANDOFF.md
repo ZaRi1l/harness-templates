@@ -64,3 +64,28 @@ Manager/공통 지침의 기존 CRLF 예산 충족. 토큰 실측 아님. `cmd_s
 
 ### 다음 작업
 M0-02의 위 run 최종 결과 및 로그 확인 → 기준선 실패가 있으면 원인 기록/분리 → M0-03 실제 CLI fixture 및 모델 E2E 가능 여부 확인 → M1-01. M0 전체 기준선 확인 전 제품 코드 구현 금지. 실제 인증 환경이 없어 E2E 미실행인 경우 명시. 본 세션에서 추가 제품 변경 0건.
+
+## 2026-12-17 — CI 주기 변경 및 M0-03 측정 준비 (최신)
+
+## CI 실행 주기 변경 (2026-12-17 사용자 승인; 기존 Rev.4/Rev.5의 CI 주기보다 우선)
+- 세부 ID마다 구현·관련 단위 테스트(실행 가능한 환경)·정적/코드 검토·커밋/푸시·HANDOFF 갱신. 중간 커밋은 원칙적으로 [skip ci]. 실행하지 못한 테스트는 PENDING/미검증으로 명시하고 완료를 과장하지 않는다.
+- M0~M5 각 마일스톤의 마지막에 전체 회귀 및 기존 GitHub Actions 5개 job 실행, 로그/결과 확인, 결함 수정·재검증 후 마일스톤 완료 처리. 중요 변경, 로컬 실행 불가, 기준선 확보 등 실제 검증에 필요한 경우에만 추가 CI 허용. 기존 workflow/제품 검증 gate는 변경하지 않는다.
+- 진행 중인 CI가 concurrency로 취소되지 않게 주의. CI는 대상 커밋의 소스에만 유효하며, 이후 제품 코드 변경을 검증한 것으로 간주하지 않는다. 문서 전용 후속 커밋은 [skip ci] 가능. main 수정/병합 금지.
+
+### M0-02 재확인
+기준선 run 50034846458, 검증 HEAD `4751f5f095ce1770e43d5116f2be0d51d81428a6`.
+| Job | 상태 | ID |
+|---|---|---|
+| hooks (ubuntu-22.04, 3.8) | success | 154241733557 |
+| mod | success | 154241734211 |
+| hooks (windows-latest, 3.12) | 실행 중 | 154241734273 |
+| hooks (windows-latest, 3.8) | 실행 중 | 154241734283 |
+| hooks (ubuntu-22.04, 3.12) | success | 154241734462 |
+
+Ubuntu 3.8 로그 236 tests in 280.918s, OK; Ubuntu 3.12 236 tests in 258.535s, OK; Mod validate 성공 및 99 pass/0 fail. Windows 두 job이 완료될 때까지 M0-02 완료 아님. 기존 run의 취소를 방지하기 위해 이 준비 커밋은 [skip ci].
+
+### M0-03 측정 harness
+- `tests/test_asterbraid_token_efficiency.py` 추가. 기존 ModsCase 임시 Git 저장소에서 실제 sched.py CLI를 호출하여 빈 초기 상태, 종료 100건(완료 80/취소 20)+활성 2건(IMPLEMENTING 1/READY 1)을 비교한다. 과거 종료 작업은 테스트 전용 합성 fixture이고 활성 작업은 실제 load/add/start 경로를 사용한다. 제품 상태/검증 gate에 영향 없음.
+- status와 status --brief의 stdout 원본 바이트, LF 정규화 UTF-8 바이트, 행 수를 `TOKEN_EFFICIENCY_STATUS` JSON 로그로 기록. JSON 상태 집계, 활성 ID 표시, 조회 전후 state/dashboard 바이트 및 integration HEAD 불변 확인. M3/M5 동일 fixture 재사용. 전체 테스트 discover에 자동 포함.
+- 로컬 Python 3.13.5에서 신규 파일 `python -m py_compile` 성공(문법만). 원격 소스 checkout은 DNS 오류(128), archive 다운로드도 불가. 실제 CLI 시험 및 전체 회귀 미실행, 아직 측정값 없음. 기존 CI/제품 코드 수정 없음.
+- 다음 작업: 기존 Windows CI 완료 확인 → 측정 harness 포함 HEAD에서 M0 마감 CI 1회 실행(기준선 측정 필요에 따른 예외), 로그의 두 fixture 값과 전체 테스트 결과 기록 → M0 마감 → M1-01. 실제 모델 E2E는 인증 환경 부재로 미검증. 이전 지침량 수치는 유지.
