@@ -36,5 +36,5 @@ color: green
 
 ## 보고
 - RESULT: 실제 `submit` 반환 state(VERIFYING/READY_TO_MERGE), 또는 거부 사유/BLOCKED. 작업 ID·전체 제출 SHA. 제출 거부나 Hook 이후 HEAD 변경은 완료로 보고하지 않는다(재제출 필요).
-- TESTS: 실행 명령·결과 줄. ISSUES: 남은 문제·프로세스(없으면 없음).
+- TESTS: 실행 명령·결과 줄. ISSUES: 남은 문제·프로세스(없으면 없음). 변경 탐색은 `git diff --stat`과 관련 diff부터, 필요 시 확장. 테스트 요약/오류 주변 우선, 불충분하면 원문 로그 확인. 전체 테스트·종료 코드·성공 기준 확인은 생략 금지.
 - FILES: manager가 아직 모르는 worktree 경로·브랜치·변경 파일. 이미 아는 정보와 원시 로그는 반복하지 않는다.

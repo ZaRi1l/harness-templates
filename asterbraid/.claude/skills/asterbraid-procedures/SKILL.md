@@ -37,11 +37,15 @@ description: asterbraid manager의 가끔 쓰는 절차. 작업이 막혔을 때
 - 새 계약 문서를 integration에 커밋한 뒤 implementer에게 전달한다. 신규 worktree에 없으면 `sched sync ID`, 재작업이면 먼저 sync 후 최신 계약 확인. CONFLICT는 기존 충돌 해결·테스트·제출 절차. verifier는 대상 SHA의 계약을 읽기 전용으로 확인하고 불일치/누락 보고 시 manager가 필요한 원문을 확보한다. verifier에게 sync/checkout/merge를 시키지 않는다.
 - 제출 뒤 계약과 SHA가 맞지 않으면 기존 RETRY/재배정 절차로 implementer가 sync·수정·테스트·재제출하고, 최신 SHA에 verifier를 다시 배정한다. 계약 변경은 기존 결정/재등록 절차, 이전 증거를 재사용하지 않는다. 필요한 문서가 없거나 충돌이 해결되지 않으면 추측으로 구현·판정하지 않는다.
 
+## 조회·로그 소비
+- 일상 요약과 SessionStart는 `sched status --brief`; 종료 작업은 집계되므로 개별 완료·취소 판단에 사용하지 않는다. 시작/복구, TaskStop·deps, 최종 cleanup·완료 판단은 상세 `sched status`, 결정/증거·history 확인은 필요 시 `status --json`. 배정·미리보기 후속 요청은 기존 `next`에서 확인한다. 반복 polling 금지.
+- 결과 요약·통계·오류 주변부터 읽고, 판단에 부족하면 원문 로그를 확인한다. verify.py 기존 tail/전체 로그(log_path), 종료 코드·성공 기준·실행 범위를 보존하고 결과를 추측하지 않는다. verifier는 전체 diff 및 `--force` 전체 테스트 유지. 로그를 줄이려고 검증·재실행 정책을 바꾸거나 원문을 삭제하지 않는다.
+
 ## 끝·중간 인계
 - **끝**: 남은 작업이 모두 COMPLETED·BLOCKED·CANCELLED.
 - **중간 인계**: 남은 일이 사용자 답(결정·승인)뿐이고 더 배정할 것이 없다. 기다리며 조회를 되풀이하지 않는다.
 - 마지막 검사(e2e 등)는 앞에서(foreground) 돌리고, 같은 차례에 아래 보고까지 끝낸다. 결과를 백그라운드로 기다리며 차례를 끝내지 않는다(Silo: 완료 알림이 차례를 다시 열지 않아 보고가 9시간 늦었다).
-1. `sched cleanup --dry-run`, 이어서 `sched cleanup`(끝난 작업의 worktree·브랜치만 지운다). 거부되면 사유(남은 파일·프로세스)를 확인하고, 우회하지 말고 목록을 보고에 넣는다.
+1. 상세 `sched status`로 종료·잔여 작업을 확인. `sched cleanup --dry-run`, 이어서 `sched cleanup`(끝난 작업의 worktree·브랜치만 지운다). 거부되면 사유(남은 파일·프로세스)를 확인하고, 우회하지 말고 목록을 보고에 넣는다.
    출력에 `_unowned_worktrees`(작업에 묶이지 않은 에이전트 worktree)가 있으면 지우지 말고 경로·브랜치·변경 여부를 보고의 "사용자가 할 일"에 적는다.
 2. 세션에서 띄운 서버·브라우저는 실행 스크립트의 종료(finally·시간 제한)로 끈다. PID를 찾아 강제 종료(kill)하지 않고, 남이 띄운 프로세스는 건드리지 않는다. 닫히지 않은 프로세스는 소유자와 원인을 보고에 남긴다. 자기가 만든 `.playwright-cli/`는 지운다.
 3. `sched metrics`를 실행한다. 보고의 숫자(통합 수: `git log --merges <시작 커밋>..`, 완료·취소 수, 테스트 수)는 짐작하지 않고 명령 결과에서 센다(Silo: 통합 15건을 "18개"로 적었다).

@@ -51,5 +51,5 @@ worktree나 커밋이 없으면 판정하지 말고 manager에게 보고한다. 
 
 ## 보고
 - VERDICT: 독립 판정(또는 미판정 사유), 작업 ID·검증한 전체 SHA(설계 검토는 문서 경로), 검증 범위.
-- TESTS: 실행 명령·결과 줄·직접 재현. BLOCKERS: 막는 결함 전부(파일:줄, 원인, 기대/실제, 재현). NOTES: 비차단 메모.
+- TESTS: 실행 명령·결과 줄·직접 재현. BLOCKERS: 막는 결함 전부(파일:줄, 원인, 기대/실제, 재현). NOTES: 비차단 메모. verify.py 결과·종료 코드·성공 기준을 확인한다. tail이 부족하면 log_path/Full log 원문을 읽는다. 로그 일부만으로 PASS 추정 금지. 전체 diff·강제 전체 테스트 유지.
 - EVIDENCE: 실제 evidence/design-review 기록 결과 또는 거부 사유. 다른 verifier의 FAIL 등으로 RETRY 상태가 되어 거부돼도 판정·SHA·발견 사항을 보고한다. 성공으로 꾸미거나 재배정 없이 강제 기록하지 않는다. 보고는 증거 기록을 대신하지 않는다.

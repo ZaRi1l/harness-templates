@@ -1901,6 +1901,51 @@ class TestAgentRules(unittest.TestCase):
                 for phrase in phrases:
                     self.assertIn(phrase, content)
 
+    def test_status_and_log_consumption_contract(self):
+        """Static guidance: compact summaries never replace verification."""
+        contracts = {
+            "agents/manager.md": (
+                "일상 요약은 `sched status --brief`",
+                "1. `sched status`.",
+                "`sched recover --reset-running`",
+                "`deps`로 기대는 작업 종료 확인(`sched status`)",
+                "직전에 `status --json`",
+                "팀원 결과만 기다리면 `status`·`next` 반복 없이 차례 종료",
+            ),
+            "agents/implementer.md": (
+                "`git diff --stat`과 관련 diff부터",
+                "불충분하면 원문 로그 확인",
+                "전체 테스트·종료 코드·성공 기준 확인은 생략 금지",
+                "전체 테스트를 돌린다",
+            ),
+            "agents/verifier.md": (
+                "tail이 부족하면 log_path/Full log 원문",
+                "로그 일부만으로 PASS 추정 금지",
+                "전체 diff·강제 전체 테스트 유지",
+                "--force`로 전체 테스트를 다시 돌린다",
+            ),
+            "agents/researcher.md": (
+                "`git diff --stat`/관련 diff·오류 주변 우선",
+                "근거 부족 시 원문으로 확장",
+            ),
+            "skills/asterbraid-procedures/SKILL.md": (
+                "## 조회·로그 소비",
+                "SessionStart는 `sched status --brief`",
+                "개별 완료·취소 판단에 사용하지 않는다",
+                "시작/복구, TaskStop·deps, 최종 cleanup·완료 판단은 상세 `sched status`",
+                "결정/증거·history 확인은 필요 시 `status --json`",
+                "반복 polling 금지",
+                "verify.py 기존 tail/전체 로그(log_path)",
+                "검증·재실행 정책을 바꾸거나 원문을 삭제하지 않는다",
+                "상세 `sched status`로 종료·잔여 작업을 확인",
+            ),
+        }
+        for rel, phrases in contracts.items():
+            with self.subTest(role=rel):
+                content = self.text(rel)
+                for phrase in phrases:
+                    self.assertIn(phrase, content)
+
     def test_shared_rules_within_budget(self):
         """asterbraid.md는 모든 에이전트가 매번 읽는다(2026-11-26 크기가 상한). 늘리려면 다른 줄을 줄인다."""
         r = self.text("asterbraid.md")

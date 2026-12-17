@@ -198,3 +198,9 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - 변경 범위: sched.py cmd_status의 텍스트 출력 분기만. JSON early return 및 일반 status 행 포맷/출력, 기존 ready_now·pause/away/policy/decision/comments/anomalies/backlog/settings 경고 보존. brief는 빈 상태에도 통합 브랜치/슬롯/ready_now, 상태별 집계(COMPLETED/CANCELLED 0 포함), 모든 비종료 행(상한 없음), PREVIEW_FOLLOWUP ID만 표시한다. 원문은 기존 next.
 - TestStatusBrief 신규 3개: 빈 초기화/JSON 우선/읽기 전용, 종료 및 혼합 상태와 retry/block 이유·승인 대기, 실제 통합 완료된 자동 승인 미리보기의 후속 수정 요청. 기존 M0 100+2 측정 fixture 유지. M3-03에서 경고 및 대량 회귀 확대.
 - 정적 변경 범위 확인: cmd_status 텍스트 출력 외 코드 동일. scheduler 상태/스키마/marker/검증/통합 gate, 설정 및 역할 지침 변경 없음. 실제 Python 테스트/실측은 아직 미실행(PENDING, M3 마감 CI), 실제 토큰 실측 아님. 중간 커밋 [skip ci]. 다음 M3-02. main 변경 없음.
+
+
+## 2026-12-17 — M3-02 조회·로그 소비 최적화
+- Manager 일상 요약은 status --brief. 시작/recover, TaskStop/deps 종료 판단, 최종 cleanup/완료 확인은 상세 status 유지. 결정/증거/history 필요 시 JSON, 배정/후속 미리보기 next. polling 금지. 기존 procedures에 조회·로그 절 추가.
+- Implementer/Researcher는 diff stat·관련 범위·오류 주변 우선, 필요 시 원문 확인. Verifier 전체 diff·강제 전체 테스트·실제 종료 코드/성공 기준/로그 원문 확인 유지. verify.py의 tail/log_path/Full log 및 정책, integrate.py, settings.json(SessionStart 기존 status --brief), 스케줄러 무변경. 원문 로그 삭제/새 wrapper 없음.
+- 신규 TestAgentRules 정적 검사 1개. 기존 M1/M2 계약 문구 및 변경 frontmatter 동일성, 예산 정적 대조 통과. Manager 11923 B/102행(상한 11971/109), 공통 6470 B/61행. Python unittest 미실행(PENDING, M3 마감 CI); 실제 LLM E2E 및 토큰 실측 미검증. 중간 커밋 [skip ci]. 다음 M3-03 호환성/경고/대량 출력 회귀 및 마감 CI. main 변경 없음.
