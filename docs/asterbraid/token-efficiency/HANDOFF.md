@@ -219,3 +219,24 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - 실패 2: 의존 작업은 READY로 등록되며 waiting_deps가 배정을 막는 기존 계약. fixture 기대값을 READY 126 + 실제 조사 필요 PENDING 1로 수정, 의존 작업이 ready_now에 없고 next waiting에서 선행 ID를 확인하며 모든 127개 비종료 행 보존 검증.
 - 실패 run에서도 M0 동일 fixture 측정 통과: Linux 혼합 상세 8002 LF B/104행, brief 369 LF B/5행(95.39% B 감소); 빈 상세 138 B/2행, brief 178 B/3행(초기화 정보 확보). 최종 4환경 성공 후 확정. 실제 토큰 절감 아님.
 - 수정 범위 테스트/문서만. 제품 코드·검증/통합 gate·설정·main 무변경. 새 커밋에서 [skip ci] 없이 전체 M3 재검증. Python 로컬 미실행. 기존 run은 concurrency 정책에 따라 취소될 수 있음. 새 CI 결과 확인 전 M4 진입 금지.
+
+
+## 2026-12-17 — M3 마감 완료
+검증 HEAD `3a1bfce4790c240e80193e1c4e0e1677ed94dcaa`, [run 50068876423](https://github.com/ZaRi1l/harness-templates/actions/runs/50068876423). 5개 job completed/success, 실제 로그 확인.
+| 환경 | 결과 | 테스트 시간 |
+|---|---|---:|
+| Ubuntu 22.04 / Python 3.8 | 253 tests OK | 308.720s |
+| Ubuntu 22.04 / Python 3.12 | 253 tests OK | 298.469s |
+| Windows / Python 3.8 | 253 tests OK | 1099.224s |
+| Windows / Python 3.12 | 253 tests OK | 814.259s |
+| Claude Code Mod | 99 pass, 0 fail | 6.61s |
+
+총 1111회 실행 통과(환경 중복 포함). 기존 실패 2개 수정 후 모두 통과. M3-01~03 자동화 검증 완료.
+| Fixture | Mode | M0 LF B/행 | M3 LF B/행 | M3 Linux raw B | M3 Windows raw B |
+|---|---|---:|---:|---:|---:|
+| empty_initialized | status | 138/2 | 138/2 | 138 | 140 |
+| empty_initialized | brief | 0/0 | 178/3 | 178 | 181 |
+| 100_terminal_2_active | status | 8002/104 | 8002/104 | 8002 | 8106 |
+| 100_terminal_2_active | brief | 8002/104 | 369/5 | 369 | 374 |
+
+혼합 fixture brief LF bytes 95.39% 감소, 행 95.19% 감소. 빈 brief는 초기화 정보 보존을 위해 증가. 상세 status/JSON, 모든 활성 행, 후속 미리보기, 기존 경고 및 읽기 전용 검사 통과. 바이트/행 측정이지 실제 LLM 토큰 수치가 아님. 실제 모델 E2E/토큰 실측 미검증. 다음 M4-01. 문서 전용 [skip ci], main 수정 없음.
