@@ -105,3 +105,24 @@ Ubuntu 3.8 로그 236 tests in 280.918s, OK; Ubuntu 3.12 236 tests in 258.535s, 
 - M0-03: 측정 harness 포함 커밋 `4289c470cc9abddafbdb896be6162a0c83347cee`에서 제품 코드 변경 없음. 이 문서 전용 후속 커밋은 [skip ci]를 사용하지 않고 기존 push workflow를 실행하여 M0 최종 기준선을 확보한다. workflow 설정은 변경하지 않는다.
 - 이 커밋의 정확한 SHA 및 run ID는 Git 기록/Actions에서 확인한다. 현재 M0-03 실행 결과 미확인, 마일스톤 완료 처리 금지.
 - 다음: 새 run의 5개 job 최종 상태와 `TOKEN_EFFICIENCY_STATUS` 로그 2개 fixture × 4 환경 확인, 측정값 기록, 결함 발생 시 수정 및 재검증. 이후 M1-01. 실제 모델 E2E는 인증 환경 부재로 미검증. main 수정 없음.
+
+
+## 2026-12-17 — M0 마감 완료
+검증 HEAD `30277a761da2283cc9628e8190fbe9d1b990a2da`, [run 50047066288](https://github.com/ZaRi1l/harness-templates/actions/runs/50047066288). 5개 job 모두 completed/success, 실제 로그 확인.
+| 환경 | 결과 | 테스트 시간 |
+|---|---|---:|
+| Ubuntu 22.04 / Python 3.8 | 237 tests OK | 280.886s |
+| Ubuntu 22.04 / Python 3.12 | 237 tests OK | 228.349s |
+| Windows / Python 3.8 | 237 tests OK | 970.856s |
+| Windows / Python 3.12 | 237 tests OK | 975.198s |
+| Claude Code Mod | 99 pass, 0 fail, job success | 5.33s |
+
+총 1047회 테스트 통과(환경 중복 포함). 신규 출력량 테스트에서 상태 집계 및 활성 ID, state/dashboard/HEAD 불변 검사 통과.
+| Fixture | Mode | LF bytes (4환경 동일) | Lines | Linux raw bytes | Windows raw bytes |
+|---|---|---:|---:|---:|---:|
+| empty_initialized | status | 138 | 2 | 138 | 140 |
+| empty_initialized | brief | 0 | 0 | 0 | 0 |
+| 100_terminal_2_active | status | 8002 | 104 | 8002 | 8106 |
+| 100_terminal_2_active | brief | 8002 | 104 | 8002 | 8106 |
+
+M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·토큰 실측 기준선은 인증/실행 환경 부재로 미검증이며 M5에서 별도 확인 필요. 위 지침량 기준값 유지. 제품 코드는 기준 main과 동일. 다음 M1-01, 중간 커밋 [skip ci], M1 마감 시 전체 CI. 기존 규칙/예산 보존. main 수정 없음.
