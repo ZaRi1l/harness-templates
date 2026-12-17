@@ -14,10 +14,12 @@ class TestTokenEfficiencyBaseline(ModsCase):
         before = [path.read_bytes() for path in paths]
         head = self.head()
         result = {}
+        outputs = {}
         for mode, args in (("status", ()), ("brief", ("--brief",))):
             proc = self.script("sched.py", "status", *args)
             self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8"))
             output = proc.stdout.decode("utf-8")
+            outputs[mode] = output
             for task_id in active_ids:
                 self.assertIn(task_id, output)
             result[mode] = {
@@ -26,6 +28,21 @@ class TestTokenEfficiencyBaseline(ModsCase):
                 "lines": len(output.splitlines()),
             }
         self.assertEqual(self.ok("status", "--json")["counts"], expected_counts)
+        self.assertEqual(self.ok("status", "--json", "--brief"), self.ok("status", "--json"))
+        if label == "100_terminal_2_active":
+            detailed_rows = {line.split()[0] for line in outputs["status"].splitlines() if line.startswith("  ")}
+            brief_rows = {line.split()[0] for line in outputs["brief"].splitlines() if line.startswith("  ")}
+            self.assertEqual(detailed_rows, {f"OLD{i:03d}" for i in range(100)} | set(active_ids))
+            self.assertEqual(brief_rows, set(active_ids))
+            self.assertEqual(result["status"]["lf_bytes"], 8002)
+            self.assertEqual(result["status"]["lines"], 104)
+            self.assertLess(result["brief"]["lf_bytes"], result["status"]["lf_bytes"] // 10)
+            self.assertIn("COMPLETED=80", outputs["brief"])
+            self.assertIn("CANCELLED=20", outputs["brief"])
+        elif label == "empty_initialized":
+            self.assertEqual(result["status"]["lf_bytes"], 138)
+            self.assertIn("COMPLETED=0", outputs["brief"])
+            self.assertIn("CANCELLED=0", outputs["brief"])
         self.assertEqual([path.read_bytes() for path in paths], before)
         self.assertEqual(self.head(), head)
         print("TOKEN_EFFICIENCY_STATUS " + json.dumps({"fixture": label, **result}, sort_keys=True), flush=True)

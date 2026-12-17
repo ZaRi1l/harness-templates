@@ -609,6 +609,7 @@ class TestSettingsWarning(ModsCase):
         self.assertNotIn("asterbraid.py check", self.ok("status"))
         (self.repo.path / ".claude/settings.json").write_text('{"permissions": {"allow": []}}', encoding="utf-8")
         self.assertIn("asterbraid.py check", self.ok("status"))
+        self.assertIn("asterbraid.py check", self.ok("status", "--brief"))
         self.assertTrue(self.ok("status", "--json")["warnings"])
 
 
@@ -692,6 +693,55 @@ class TestStatusBrief(ModsCase):
         for text in ("retry sentinel", "blocked sentinel", "AWAITING_APPROVAL", "READY=1", "RETRY=1", "BLOCKED=1"):
             self.assertIn(text, brief)
         self.assertIn("LIVE-READY", data["ready_now"])
+
+    def test_many_nonterminal_tasks_have_no_display_cap(self):
+        specs = [{"id": f"ACTIVE{i:03d}", "title": f"Active {i}", "criteria": "Tests pass",
+                  "paths": [f"active/{i}.py"], "risk": "low"} for i in range(125)]
+        plan = self.tmp / "active-plan.json"
+        plan.write_text(json.dumps(specs), encoding="utf-8")
+        self.ok("load", str(plan))
+        self.add("DEPENDENT", paths="dep/", deps="ACTIVE000")
+        detail, brief, data = self.assert_read_only_views()
+        expected = {spec["id"] for spec in specs} | {"DEPENDENT"}
+        self.assertEqual(self.rows(detail), expected)
+        self.assertEqual(self.rows(brief), expected)
+        self.assertEqual(data["counts"], {"READY": 125, "PENDING": 1})
+        self.assertIn("← ['ACTIVE000']", brief)
+
+    def test_pause_decisions_comments_and_delegation_remain_visible(self):
+        self.add("A")
+        self.ok("decide", "add", "--id", "D-1", "--title", "choice", "--question", "which?",
+                "--tasks", "A", "--option", "A: first", "--option", "B: second",
+                "--pros", "A: simple", "--cons", "B: slower", "--kind", "ux")
+        self.ok("decide", "comment", "D-1", "--note", "another option", "--by", "tui")
+        self.ok("pause", "--reason", "pause sentinel")
+        self.ok("away", "--previews")
+        detail, brief, data = self.assert_read_only_views()
+        for text in ("새 배정 일시 중지: pause sentinel", "사용자 자리 비움 중(미리보기 자동 승인 예)",
+                     "사용자 결정 대기: ['D-1']", "사용자 의견 있음: ['D-1']"):
+            self.assertIn(text, detail)
+            self.assertIn(text, brief)
+        self.assertEqual(data["ready_now"], [])
+        self.ok("decision-policy", "all")
+        detail, brief, _ = self.assert_read_only_views()
+        for text in ("결정 전부 위임 중", "결정 대기(전부 위임 중): ['D-1']", "사용자 의견 있음: ['D-1']"):
+            self.assertIn(text, detail)
+            self.assertIn(text, brief)
+
+    def test_session_start_uses_existing_brief_command(self):
+        settings = json.loads((self.repo.path / ".claude/settings.json").read_text(encoding="utf-8"))
+        hooks = [h for group in settings["hooks"]["SessionStart"] for h in group["hooks"]]
+        matching = [h for h in hooks if h.get("args", [])[-2:] == ["status", "--brief"]
+                    and h["args"][-3].endswith("/.claude/hooks/sched.py")]
+        self.assertEqual(len(matching), 1)
+        self.add("OLD", paths="old/")
+        self.ok("cancel", "OLD", "--reason", "obsolete")
+        self.add("LIVE", paths="live/")
+        detail, brief, _ = self.assert_read_only_views()
+        result = self.ok(*matching[0]["args"][-2:])
+        self.assertEqual(result, brief)
+        self.assertEqual(self.rows(detail), {"OLD", "LIVE"})
+        self.assertEqual(self.rows(result), {"LIVE"})
 
     def test_completed_auto_preview_followup_not_hidden_or_copied(self):
         self.preview_ready()
@@ -910,6 +960,8 @@ class TestAnomalies(ModsCase):
         hit = [a for a in snap["anomalies"] if a["task"] == "SLOW"]
         self.assertEqual((hit[0]["kind"], hit[0]["state"]), ("long-stage", "IMPLEMENTING"))
         self.assertIn("SLOW", self.ok("status"))
+        for output in (self.ok("status"), self.ok("status", "--brief")):
+            self.assertIn("경고: SLOW IMPLEMENTING", output)
 
     def test_no_warning_without_enough_history(self):
         self.add("A")
@@ -2096,9 +2148,11 @@ class TestSiloOvernight(ModsCase):
         self.assertIn("남은 일", why)
         self.assertIn("3건", why)
         self.assertIn("남은 일", self.ok("status"))
+        self.assertIn("남은 일 표를 고친 뒤 통합 3건", self.ok("status", "--brief"))
         index.write_text(index.read_text(encoding="utf-8") + "| 새 일 | 후속 | x |\n", encoding="utf-8")
         why = " ".join(a["why"] for a in self.ok("next", "--pool", "implement")["attention"])
         self.assertNotIn("남은 일", why)
+        self.assertNotIn("남은 일 표를 고친 뒤 통합", self.ok("status", "--brief"))
 
     def test_delegation_turns_ask_rules_into_local_deny(self):
         """위임 중 권한 창(ask)은 세션 전체를 멈춘다. 그동안은 같은 규칙을 개인 설정의 deny로 두어 거부만 하게 한다."""
