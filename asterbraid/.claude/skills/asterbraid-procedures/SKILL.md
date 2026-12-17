@@ -32,6 +32,11 @@ description: asterbraid manager의 가끔 쓰는 절차. 작업이 막혔을 때
 - 성공한 `start`의 새 marker 원문을 첫 줄에 둔다. 동일 살아 있는 agent이며 문맥과 계약이 유효함을 확인한 경우에만 SendMessage Delta: 결함 전부·변경 조건·sync→fix→test→submit. 이름/attempt만으로 문맥 유효성을 증명하지 않는다. 신규 agent·compact·재시작·문맥 불확실·계약 변경이면 최초 지시의 필수 필드 전부와 결함/실패 SHA를 다시 전달한다. 새 implementer는 worktree 격리 유지. 누락 시 원문 확보 후 진행한다.
 - 계약 변경은 기존 결정/재등록 절차를 따르고, 메시지만으로 완료 기준을 바꾸거나 과거 증거를 재사용하지 않는다. criteria_version은 verify.py·설정·criteria·승인 preview hash 기준이며 임의 계약 문서 전체를 자동 추적하지 않는다. sync 후 최신 계약 확인, 전체 테스트/submit·독립 증거·integrate gate 유지. 형식만 틀렸다고 정상 submit/evidence를 거부하지 않는다.
 
+## 문서 복구
+- REFS/MAP/CONVENTIONS와 문서 상태를 확인한다. `대체됨: <새 파일 이름>`이면 새 원문을 찾고, 누락·오래된 참조는 작업 ID·INDEX·관련 코드로 보완한다. 참조만으로 계약을 확정하지 않는다. 사용자 결정·모든 적용 계약·완료 기준·`[사용자 지정]` 관례를 확인한다. 원문 누락/모순은 작성자 또는 manager에게 확인하고 임의로 메우지 않는다.
+- 새 계약 문서를 integration에 커밋한 뒤 implementer에게 전달한다. 신규 worktree에 없으면 `sched sync ID`, 재작업이면 먼저 sync 후 최신 계약 확인. CONFLICT는 기존 충돌 해결·테스트·제출 절차. verifier는 대상 SHA의 계약을 읽기 전용으로 확인하고 불일치/누락 보고 시 manager가 필요한 원문을 확보한다. verifier에게 sync/checkout/merge를 시키지 않는다.
+- 제출 뒤 계약과 SHA가 맞지 않으면 기존 RETRY/재배정 절차로 implementer가 sync·수정·테스트·재제출하고, 최신 SHA에 verifier를 다시 배정한다. 계약 변경은 기존 결정/재등록 절차, 이전 증거를 재사용하지 않는다. 필요한 문서가 없거나 충돌이 해결되지 않으면 추측으로 구현·판정하지 않는다.
+
 ## 끝·중간 인계
 - **끝**: 남은 작업이 모두 COMPLETED·BLOCKED·CANCELLED.
 - **중간 인계**: 남은 일이 사용자 답(결정·승인)뿐이고 더 배정할 것이 없다. 기다리며 조회를 되풀이하지 않는다.

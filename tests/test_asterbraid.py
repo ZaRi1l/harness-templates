@@ -1266,6 +1266,58 @@ class TestInstaller(unittest.TestCase):
         self.assertNotEqual(self.run_tool("update", str(self.target)).returncode, 0)  # 설치 전
 
 
+class TestDocumentContextRecovery(ModsCase):
+    """Exercise existing Git/scheduler primitives; no simulated model decisions."""
+
+    def test_missing_and_replaced_contract_sync_requires_fresh_sha_evidence(self):
+        old = "docs/asterbraid/design/2026-12-17-0900-A.md"
+        new = "docs/asterbraid/design/2026-12-17-1000-A.md"
+        self.commit(self.repo.path, {old: "contract v1\n"}, "contract v1")
+        self.add("A")
+        self.ok("start", "A", "--pool", "implement", "--agent", "impl")
+        wt = self.worktree("A", {"src/a.py": "A = 1\n"}, verify=False)
+        self.assertFalse((wt / new).exists())
+        self.ok("submit", "A", cwd=wt)
+        sha1 = self.repo.git("rev-parse", "HEAD", cwd=wt)
+        self.ok("start", "A", "--pool", "verify", "--agent", "v1")
+        self.ok("evidence", "A", "--verifier", "v1", "--verdict", "FAIL", "--sha", sha1,
+                "--notes", "contract replacement required")
+        self.commit(self.repo.path, {old: "대체됨: 2026-12-17-1000-A.md\n", new: "contract v2\n"},
+                    "replace contract")
+        self.ok("start", "A", "--pool", "implement", "--agent", "impl")
+        before = self.state("A")
+        integration = self.head()
+        self.assertEqual(self.ok("sync", "A", cwd=wt)["result"], "CLEAN")
+        self.assertEqual(self.head(), integration)
+        self.assertEqual(self.state("A"), before)
+        self.assertEqual((wt / new).read_text(encoding="utf-8"), "contract v2\n")
+        self.assertIn("대체됨: 2026-12-17-1000-A.md", (wt / old).read_text(encoding="utf-8"))
+        self.commit(wt, {"src/a.py": "A = 2\n"}, "implement new contract")
+        self.assertEqual(self.ok("submit", "A", cwd=wt)["state"], "VERIFYING")
+        sha2 = self.repo.git("rev-parse", "HEAD", cwd=wt)
+        self.assertNotEqual(sha1, sha2)
+        self.ok("start", "A", "--pool", "verify", "--agent", "v1")
+        self.assertIn("다르다", self.refused("evidence", "A", "--verifier", "v1", "--verdict", "PASS", "--sha", sha1))
+        self.assertEqual(self.ok("evidence", "A", "--verifier", "v1", "--verdict", "PASS", "--sha", sha2)["state"],
+                         "READY_TO_MERGE")
+
+    def test_contract_sync_conflict_reports_paths_without_advancing_state(self):
+        rel = "docs/asterbraid/design/contract.md"
+        self.commit(self.repo.path, {rel: "base\n"}, "base contract")
+        self.add("A", paths="src/")
+        self.ok("start", "A", "--pool", "implement", "--agent", "impl")
+        wt = self.worktree("A", {"src/a.py": "A = 1\n", rel: "local edit\n"}, verify=False)
+        self.commit(self.repo.path, {rel: "integration edit\n"}, "contract update")
+        before = self.state("A")
+        integration = self.head()
+        result = self.ok("sync", "A", cwd=wt)
+        self.assertEqual(result["result"], "CONFLICT")
+        self.assertIn(rel, result["files"])
+        self.assertEqual(self.state("A"), before)
+        self.assertEqual(self.head(), integration)
+        self.repo.git("merge", "--abort", cwd=wt)  # cleanup only in disposable fixture
+
+
 class TestVerifierAssignment(ModsCase):
     """e2e5 E5-2·5-16·E5-6: 한 verifier가 이름을 바꿔 검증 2명을 채웠고, 같은 작업에 verifier가 3명 떴다."""
 
@@ -1728,6 +1780,34 @@ class TestAgentRules(unittest.TestCase):
                 "누락·대체·오래된 참조는 최신 원문/실제 코드 확인",
                 "미리보기 파일은 노트 폴더에 만든다",
                 "제품 코드와 저장소 안 파일을 수정하지 않는다",
+            ),
+        }
+        for rel, phrases in contracts.items():
+            with self.subTest(role=rel):
+                content = self.text(rel)
+                for phrase in phrases:
+                    self.assertIn(phrase, content)
+
+    def test_document_recovery_contract(self):
+        """Static recovery guidance; real model behavior is not implied."""
+        contracts = {
+            "agents/manager.md": (
+                "복구는 Skill의 문서 복구 절",
+                "누락·대체·오래된 참조는 최신 원문/실제 코드 확인",
+            ),
+            "skills/asterbraid-procedures/SKILL.md": (
+                "## 문서 복구",
+                "`대체됨: <새 파일 이름>`",
+                "작업 ID·INDEX·관련 코드",
+                "원문 누락/모순",
+                "신규 worktree에 없으면 `sched sync ID`",
+                "재작업이면 먼저 sync 후 최신 계약 확인",
+                "CONFLICT는 기존 충돌 해결·테스트·제출 절차",
+                "verifier는 대상 SHA의 계약을 읽기 전용",
+                "verifier에게 sync/checkout/merge를 시키지 않는다",
+                "최신 SHA에 verifier를 다시 배정",
+                "이전 증거를 재사용하지 않는다",
+                "추측으로 구현·판정하지 않는다",
             ),
         }
         for rel, phrases in contracts.items():

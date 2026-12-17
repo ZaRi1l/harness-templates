@@ -173,3 +173,9 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 - Implementer는 재작업 시 sync 우선, 신규는 필요한 문서가 없을 때 sync. Verifier는 대상 SHA에 맞는 계약 확인, 읽기 전용, sync/checkout/merge 금지, 전체 diff(큰 경우 구간별 전체 확인), 독립 탐색 및 강제 전체 테스트 유지. 설계 검토는 적용 계약/인수 기준 전부 확인. 나머지 역할의 쓰기/미리보기/공개 검색 경계 유지.
 - Manager/공통/Explore 및 MAP 60행·CONVENTIONS 40행 기존 규약 유지. 새 컨텍스트 파일/파서/명령 없음. 변경 역할 frontmatter 동일 및 기존/신규 관련 계약 문구를 JS 정적 대조하여 통과. Manager 11935 B/102행, 공통 6470 B/61행(기존 상한 만족). 신규 TestAgentRules 검사 1개 작성. 역할 지침 자체는 안전 조건을 명시하면서 증가했으므로 토큰 절감은 실측 필요.
 - Python unittest 미실행(PENDING, M2 마감 CI), 실제 모델 E2E/토큰 절감 미검증. 중간 커밋 [skip ci]. 다음 M2-03 누락/대체/동기화 및 역할별 회귀 검증, M2 마감 CI. main 변경 없음.
+
+
+## 2026-12-17 — M2-03 문서 복구·동기화 회귀 / M2 마감 CI
+- 기존 Manager/asterbraid-procedures에 문서 복구 연결: 대체 표시·누락·오래된 색인에서 실제 원문 찾기, 계약 모순 확인, 작성자/Manager 문의. integration에 문서 커밋 후 implementer sync, 충돌 시 기존 절차. Verifier는 대상 SHA에서 읽기 전용 확인, 불일치 시 Manager가 재작업/재제출/재배정, 이전 증거 재사용 금지. 별도 parser/ctx/명령 없음.
+- 신규 TestDocumentContextRecovery 실제 CLI/Git 2개: 대체 문서가 worktree에 없을 때 sync 후 원문/대체 표시 수신, scheduler task 및 integration HEAD 불변, 새 제출 SHA와 이전 SHA 증거 거부; sync 충돌 경로 반환 및 상태/HEAD 불변. 임시 fixture 내 충돌 정리만 수행. 신규 정적 규약 검사 1개. 기존 문구/권한 frontmatter/예산 정적 확인. Manager 11962 B/102행, 공통 6470 B/61행. Python unittest 미실행.
+- M2-01~03 구현 완료, 마감 CI를 이 커밋에서 [skip ci] 없이 실행. 실제 모델의 문서 선택/복구 및 토큰 절감은 미검증. scheduler/verify/integrate/state/Mod/설정/다른 템플릿 변경 없음. 다음 CI 5 job 및 로그 확인/결함 수정 후 M2 마감, M3-01. main 수정 없음.
