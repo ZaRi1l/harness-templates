@@ -126,3 +126,9 @@ Ubuntu 3.8 로그 236 tests in 280.918s, OK; Ubuntu 3.12 236 tests in 258.535s, 
 | 100_terminal_2_active | brief | 8002 | 104 | 8002 | 8106 |
 
 M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·토큰 실측 기준선은 인증/실행 환경 부재로 미검증이며 M5에서 별도 확인 필요. 위 지침량 기준값 유지. 제품 코드는 기준 main과 동일. 다음 M1-01, 중간 커밋 [skip ci], M1 마감 시 전체 CI. 기존 규칙/예산 보존. main 수정 없음.
+
+
+## 2026-12-17 — M1-01 최초 지시 규약 구현
+- 대상: `asterbraid/.claude/agents/manager.md`, `tests/test_asterbraid.py`의 TestAgentRules에 정적 계약 검사 추가. 최초 지시의 marker 원문, start 거부 시 호출 금지, next 참조/설계 깊이와 최신 배정 결합, GOAL/PATHS/FORBID/CRITERIA/REFS/DECISIONS, 결정 응답·승인 버전/해시, 검증과 설계 검토 구분 명시. 기존 역할별 지시 표, 재작업 규약(M1-03 대상), 권한·모델 frontmatter 및 scheduler/Mod/설정 불변.
+- 기존 설명의 의미를 유지하며 일부 표현을 압축. Manager 11844→11758 UTF-8 B, 101→101행, CRLF 11945→11859 B (상한 11971 B/109행). 기존 TestAgentRules의 Manager 필수 문구 및 신규 계약 문구, frontmatter 동일성, 크기 조건을 JS 정적 대조하여 통과. Python unittest 실제 실행은 아님.
+- M1-01 구현/정적 검토 완료, 실제 관련/전체 자동화 테스트는 PENDING(로컬 환경 제한, M1 마감 CI에서 검증). 실제 LLM 지시 수행·토큰 절감 미검증. 중간 커밋 [skip ci], main 변경 없음. 다음 M1-02 역할별 보고 최적화, 이후 M1-03 및 M1 통합/CI. 커밋 SHA는 Git 기록 확인.

@@ -1495,6 +1495,34 @@ class TestAgentRules(unittest.TestCase):
         self.assertLessEqual(len(m.splitlines()), 109)
         self.assertLessEqual(len(m.replace("\r\n", "\n").encode("utf-8")) + len(m.splitlines()), 11971)  # CRLF 기준
 
+    def test_manager_initial_dispatch_contract(self):
+        """Static prompt contract, not a real-model E2E test."""
+        m = self.text("agents/manager.md")
+        for phrase in (
+            "`marker` 원문",
+            "`start` 거부 시 Agent 호출 금지",
+            "`next` 참조·설계 깊이",
+            "성공한 `start` 최신 배정",
+            "[auto-task id=T001 pool=implement attempt=1]",
+            "GOAL:",
+            "PATHS:",
+            "FORBID:",
+            "CRITERIA:",
+            "REFS:",
+            "DECISIONS:",
+            "결정 응답",
+            "승인 번호의 실제 버전/해시",
+            "없음과 미확인 구분",
+            "전체 head SHA",
+            "`start` 배정 이름",
+            "완료/통합 기준",
+            "통합 브랜치",
+            "설계 검토(pool=review)",
+            "구현 SHA/worktree 없음",
+            "파싱·거부 gate 아님",
+        ):
+            self.assertIn(phrase, m)
+
     def test_shared_rules_within_budget(self):
         """asterbraid.md는 모든 에이전트가 매번 읽는다(2026-11-26 크기가 상한). 늘리려면 다른 줄을 줄인다."""
         r = self.text("asterbraid.md")
