@@ -267,3 +267,9 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
   - skills/architecture-design/SKILL.md: 4126→4156 B
 - 8개 상시 지침 합계 38322→37877 B, 비교 M0 36926 B. 위 8개+관련 기존 Skill 3개 합계 57047→57447 B. Skill이 로드될 때는 비용이 발생하며 preloaded Skill도 포함해서 실제 E2E에서 측정할 것.
 - 기존 TestAgentRules 계약 문구/예산/역할 frontmatter 정적 대조 통과, 예시 이동과 핵심 유지 신규 정적 검사 1개 작성. 실제 Python 실행 PENDING(M4 마감 CI), 실제 토큰/모델 E2E 미검증. 기존 tests 완화 없음. 중간 커밋 [skip ci]. 다음 M4-03 installer/모델/사용자 변경 보존 확인 및 마감 CI. main 변경 없음.
+
+
+## 2026-12-17 — M4-03 설치·모델·사용자 수정 보존 / M4 마감 CI
+- installer plan/model_parts/model_matches_lock/apply/restore 및 model_config의 실제 경로 검토. 모델만 바꾼 기존 agent는 새 본문+기존 모델로 업데이트, 본문까지 바꾼 agent는 기본 keep(직접 비교·합침). 강제 replace는 사용하지 않는다. 기존 설치/rollback/preset/설정 테스트 유지.
+- 신규 TestModelFileConfig 회귀 1개: 임시 구버전 본문 fixture 설치 → 실제 CLI의 4종 preset 및 혼합 모델 선택 → 사용자 본문 추가 → 현재 M4 본문/Skill로 기본 update 계획 및 적용 → 모델·사용자 본문·설정 보존, 갱신 대상 본문 정확히 일치(개행 정규화), 재실행 멱등성, rollback으로 원래 파일·lock/모델 복구. 네트워크·실제 프로젝트 변경 없음.
+- M3 마감 이후 변경 범위 확인: 역할/공통/기존 Skill 지침·테스트·HANDOFF만. installer/model_config/settings/scheduler/verify/integrate/Mod 및 다른 템플릿 코드 변경 없음. M4-01~03 구현 완료, 전체 CI [skip ci] 없이 실행. 실제 Python 테스트는 아직 미실행. M4-02 기준 상시 지침 37877 B(M3 40099 B, M0 36926 B); 실제 LLM 토큰 절감·E2E 미검증. 다음 CI 5 job 및 로그 확인, 실패 수정/재검증 후 M4 마감 → M5-01 전체 설계·코드 검토. main 수정 없음.

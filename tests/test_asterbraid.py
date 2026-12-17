@@ -2357,6 +2357,77 @@ class TestModelFileConfig(unittest.TestCase):
         subprocess.run(["git", "clone", str(self.target), str(clone)], capture_output=True, check=True)
         self.assertEqual((clone / ".claude/agents/implementer.md").read_bytes(), imp.read_bytes())
 
+    def test_prompt_update_preserves_models_custom_body_and_rollback(self):
+        """M4: new prompt/skill content uses existing model-only and keep paths."""
+        import shutil
+        tpl = self.tmp / "tpl"
+        shutil.copytree(self.TEMPLATE, tpl)
+        roles = ("implementer", "verifier", "architect", "researcher", "designer", "asterbraid-explore")
+        rels = {r: ".claude/agents/" + r + ".md" for r in roles}
+        changed = [rels[r] for r in roles if r != "asterbraid-explore"]
+        changed += [".claude/agents/manager.md", ".claude/asterbraid.md",
+                    ".claude/skills/asterbraid-procedures/SKILL.md",
+                    ".claude/skills/architecture-design/SKILL.md"]
+        # Simulate an older installed version with different bodies. Use actual M4
+        # files as the update source; no network or production checkout required.
+        for rel in changed:
+            p = tpl / rel
+            p.write_bytes(p.read_bytes() + b"\nOld template fixture.\n")
+        self.ok("install", str(self.target), "--yes", template=tpl)
+        subprocess.run(["git", "init", str(self.target)], capture_output=True, check=True)
+
+        def model(*args):
+            result = subprocess.run([sys.executable, str(self.target / ".claude/hooks/model_config.py"), *args],
+                                    cwd=self.target, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return json.loads(result.stdout)
+
+        def snapshot():
+            return TestInstaller.snapshot_files(self)
+
+        def normalized(path):
+            return path.read_bytes().replace(b"\r\n", b"\n")
+
+        # Exercise all presets, then a mixed selection. Model editor is the real CLI.
+        for preset in ("economy", "balanced", "performance", "default", "economy"):
+            self.assertEqual(model("preset", preset), model("status"))
+        model("set", "architect", "haiku")
+        model("set", "verifier", "opus")
+        selected = model("status")
+        custom = self.target / rels["researcher"]
+        custom.write_bytes(custom.read_bytes() + b"\nUser-specific instruction.\n")
+        custom_before = custom.read_bytes()
+        settings_before = (self.target / ".claude/settings.json").read_bytes()
+        before = snapshot()
+        for rel in changed:
+            shutil.copyfile(self.TEMPLATE / rel, tpl / rel)
+
+        plan = self.ok("update", str(self.target), template=tpl)
+        self.assertIn("확인 필요: " + rels["researcher"], plan)
+        self.assertIn("로컬 모델 유지", plan)
+        self.assertEqual(snapshot(), before)
+        self.ok("update", str(self.target), "--yes", template=tpl)
+        self.assertEqual(model("status"), selected)
+        self.assertEqual(custom.read_bytes(), custom_before)
+        self.assertEqual((self.target / ".claude/settings.json").read_bytes(), settings_before)
+        for rel in changed:
+            if rel == rels["researcher"]:
+                continue
+            expected = normalized(self.TEMPLATE / rel)
+            role = next((r for r in roles if rels[r] == rel), None)
+            if role:
+                expected = re.sub(rb"(?m)^model: [^\r\n]+$", b"model: " + selected[role].encode("ascii"),
+                                  expected, count=1)
+            self.assertEqual(normalized(self.target / rel), expected, rel)
+
+        # A normal repeat update does not overwrite custom instructions or models.
+        after = snapshot()
+        self.ok("update", str(self.target), "--yes", template=tpl)
+        self.assertEqual(snapshot(), after)
+        self.ok("rollback", str(self.target), "--yes", template=tpl)
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(model("status"), selected)
+
     def test_update_retires_old_ignore_rules_without_changing_other_rules(self):
         self.ok("install", str(self.target), "--yes")
         gi = self.target / ".gitignore"
