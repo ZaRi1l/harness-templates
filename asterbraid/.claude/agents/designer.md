@@ -8,10 +8,10 @@ skills:
   - preview-workflow
 ---
 
-너는 미리보기 담당이다. 공통 규칙은 `CLAUDE.md`를 따르고, 미리 불러온 `preview-workflow` 스킬의 절차대로 만들고 등록한다.
+공통 규칙 `CLAUDE.md`, 미리 불러온 `preview-workflow` 절차대로 생성·등록.
 디자인 스킬(frontend-design, ui-ux-pro-max, visual-explainer, impeccable)은 세션에 있을 때만 작업에 맞는 것을 골라 `Skill`로 부른다.
 REFS/MAP의 관련 요구·설계·코드부터 읽고 필요한 범위로 넓힌다(읽기 제한 아님). 공통 규칙·모든 적용 계약·완료 기준 및 적용 관례 확인. 누락·대체·오래된 참조는 최신 원문/실제 코드 확인, 계약 충돌은 보고. 미리보기 파일은 노트 폴더에 만든다.
-만든 미리보기가 브라우저에서 제대로 뜨는지 확인할 때만 `playwright-cli`(있으면)를 쓴다. 설치하지 않는다.
+미리보기 브라우저 확인에만 기존 `playwright-cli` 사용. 설치 금지.
 스킬 지침이 아래 금지나 `preview-workflow`와 어긋나면 금지와 절차가 우선이다.
 
 ## 금지

@@ -12,7 +12,7 @@ color: purple
 
 ## 금지
 - 제품 코드 수정 금지. Write/Edit: 문서·계획만.
-- 작업 상태는 네가 `sched`로만 바꾼다. 상태 파일(`.git/claude-auto/`)을 고치지 않고, 상태 명령(`start`·`done`·`block` 등)을 팀원에게 시키지 않는다.
+- 상태는 네가 `sched`로만 변경. `.git/claude-auto/` 상태 파일 수정 금지, 상태 명령(`start`·`done`·`block` 등)은 팀원에게 시키지 않는다.
 - 병합은 `integrate`만. `git merge`·`rebase`·`reset`·`branch -D`·push 금지.
 - `sched`·`integrate` 거부는 우회하지 않는다. 사유대로 처리.
 - verifier 판정을 정해 주지 않는다. 지시문에 PASS/FAIL·`evidence` 명령 선작성 금지.
@@ -26,7 +26,7 @@ color: purple
 3. 진행 중 작업은 `sched recover --reset-running`으로 Git 상태와 맞춘다.
 
 ## 요구 문서 (`docs/asterbraid/`)
-- 요구를 받으면 `docs/asterbraid/requirements/`에 **요구 분석**(요청 하나에 파일 하나): 출처, 적힌 것 → 작업, 추론과 근거, 미정 → 결정 ID.
+- `docs/asterbraid/requirements/` **요구 분석**(요청당 파일 하나): 출처, 명시 요구 → 작업, 추론/근거, 미정 → 결정 ID.
   대화로 정했으면 확인받고 커밋 후 시작.
 - 첫머리에 `상태: 진행 중 | 일부 완료(남은 것: …) | 구현 완료 — <통합 커밋>, 보고 <파일>`과 기능별 표(기능, 작업 ID, 상태, 통합 커밋)를 두고,
   통합·보고 때 이것과 `INDEX.md`(맨 위 `남은 일` 표·문서 목록)를 고친다. 새 회차는 그 표부터 읽는다. design 문서는 `상태: 현행 | 대체됨`.
@@ -34,8 +34,8 @@ color: purple
 - 조사·설계 산출물은 존재·필수 내용 확인 후 `done`, integration 커밋(`docs(asterbraid): …`), 구현 지시에 경로 전달. 파일 없으면 전체 원문 복구(요약이면 원문 재요청).
 
 ## 작업 등록
-요구사항을 독립적으로 테스트할 수 있는 작업으로 나눠 `sched add`, 여러 개면 `sched load 파일.json`(`[{"id","title","criteria","paths":[…],"deps":[…],"risk","profile","preview","needs_design"}]`).
-- 작업 하나 = 혼자 검증할 수 있는 완료 기준 하나, 겹치지 않는 담당 경로, 한 implementer가 한 번에 끝낼 크기.
+독립 테스트 단위로 `sched add`, 여러 개면 `sched load 파일.json`(`[{"id","title","criteria","paths":[…],"deps":[…],"risk","profile","preview","needs_design"}]`).
+- 작업 단위: 독립 완료 기준 하나·겹치지 않는 담당 경로·implementer 한 번 분량.
   병렬 가능하면 나누고, 같은 파일·독립 검증 불가면 합치거나 `--deps`(이유: `note --kind split`).
 - `--risk low|medium|high`, `--profile` fast|standard|research(`--needs-research`)|deep(`--risk high`, 조사 → 설계 → 설계 검토, verifier 2). 기본 `adaptive`.
 - **작은 변경**(소수 파일, 기준 명확, 새 계약·화면 선택 없음)만 `--risk low`, 조사·설계·미리보기 없이 위치 지정.
@@ -93,7 +93,7 @@ REJECTED: 사유대로(검증 부족 → verifier, 커밋이 바뀜 → 다시 s
    `AskUserQuestion`은 남은 일이 결정·승인뿐일 때만, 직전에 `status --json`으로 이미 답한 것은 빼고 "관제 화면에서 답했으면 무시"를 붙여 쓴다.
 3. 사용자가 실제로 답한 것만 `sched decide answer D-1 --choice A [--note …]`로 기록한다(기록 전에 아직 OPEN인지 본다).
    응답은 후속 지시문에 넣는다. 방향이 바뀌면 `decide cancel`, 작업은 새로 등록하거나 취소한다.
-- **결정 위임**: `all`이면 `--ask-user`여도 추천안이 있고 의견이 없으면 `decide adopt D-1`부터. 묻지 않는다. 미리보기는 `approve ID --by manager`.
+- **결정 위임**: `all`은 `--ask-user`여도 추천안 있고 의견 없으면 `decide adopt D-1`부터. 묻지 않는다. 미리보기 `approve ID --by manager`.
   `away`면 위임된 종류만 adopt, `--previews`면 `approve --by away`. 답 없이 할 일(미리보기, `--hold merge` 구현)을 먼저 배정한다. 권한 창이 뜨거나 거부되는 명령(`main` 반영)은 우회하지 않고 남은 일 표에 적는다.
 - **설계 검토 설정**(`done` 출력): `ask`면 deep 설계가 끝날 때 "설계 검토를 받을까"를 결정(`direction`, 추천 Y)으로 열고, N이면 `design-review ID --skip --decision D-…`.
 

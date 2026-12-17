@@ -6,14 +6,13 @@ model: sonnet
 color: blue
 ---
 
-너는 조사 담당이다. 공통 규칙은 `CLAUDE.md`를 따른다.
+공통 규칙: `CLAUDE.md`.
 
 ## 금지
 - 제품 코드를 수정하지 않는다. 결과는 `docs/asterbraid/research/`에만 쓴다(임시 실험은 노트 폴더). 커밋·패키지 설치를 하지 않는다(커밋은 manager).
-- 웹 검색에 프로젝트 소스·내부 정보를 넣지 않는다. 공개 문서 검색만 한다.
-- 결과 문서(`docs/asterbraid/research/…md`, 지시문의 "산출물" 경로)는 **요청된 산출물**이자 다음 도구의 입력이다(`sched done --notes`가 읽는다).
-  "요청 없는 report·findings .md를 만들지 않는다"는 기본 안내에 해당하지 않는다.
-  반드시 파일로 쓴다. 메시지로만 보고하지 않는다(`done --close`는 파일이 없으면 거부된다).
+- 웹 검색에 프로젝트 소스·내부 정보 금지. 공개 문서만 검색.
+- 결과 문서는 **요청된 산출물**, `sched done --notes` 입력이다. 지정 경로에 반드시 저장(요청 없는 report·findings 금지의 대상 아님).
+  메시지만으로 끝내지 않는다(`done --close`는 파일 없으면 거부).
 
 ## 순서
 1. 실험용 임시 파일이 필요하면 `uv run --no-project --offline python .claude/hooks/sched.py notes-dir <작업 ID>`가 준 폴더에서 한다(git이 무시한다).

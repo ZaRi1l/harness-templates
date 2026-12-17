@@ -240,3 +240,17 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 | 100_terminal_2_active | brief | 8002/104 | 369/5 | 369 | 374 |
 
 혼합 fixture brief LF bytes 95.39% 감소, 행 95.19% 감소. 빈 brief는 초기화 정보 보존을 위해 증가. 상세 status/JSON, 모든 활성 행, 후속 미리보기, 기존 경고 및 읽기 전용 검사 통과. 바이트/행 측정이지 실제 LLM 토큰 수치가 아님. 실제 모델 E2E/토큰 실측 미검증. 다음 M4-01. 문서 전용 [skip ci], main 수정 없음.
+
+
+## 2026-12-17 — M4-01 공통·역할 지침 경량화
+- 공통 및 6개 역할의 중복 역할 설명, 장황한 문장, 사례 부연 축약. Explore/기존 Skill/제품 코드 미변경. 공통 관련 문서 탐색 힌트와 계약 우선 명시, 지도/관례와 실제 코드 불일치와 계약 충돌 구분. 권한·검증·전체 테스트·독립 판정·사용자 결정·복구·산출물 저장 등의 핵심 규칙은 상시 지침에 유지.
+- CRLF 보정 바이트 비교 (M3→M4-01):
+  - asterbraid.md: 6470→6191 B (61→60행)
+  - agents/manager.md: 11923→11776 B (102→102행)
+  - agents/implementer.md: 4880→4555 B (40→39행)
+  - agents/verifier.md: 7045→6686 B (55→55행)
+  - agents/architect.md: 3535→3211 B (31→30행)
+  - agents/researcher.md: 3826→3607 B (33→32행)
+  - agents/designer.md: 1997→1873 B (24→24행)
+- 8개 상시 지침 합계 40099→38322 B. 기준 M0 36926 B와는 별도 비교 필요. 실제 토큰 수치 아님.
+- 기존 TestAgentRules의 핵심·M1~M3 문구 및 역할별 frontmatter 불변, Manager/공통 예산을 JS 정적 대조하여 통과. 기존 테스트 변경/완화 없음. Python unittest 실제 실행 PENDING(M4 마감 CI), 실제 모델 E2E 미검증. 중간 커밋 [skip ci], main 변경 없음. 다음 M4-02 기존 Skill 활용과 부가 설명 분리.
