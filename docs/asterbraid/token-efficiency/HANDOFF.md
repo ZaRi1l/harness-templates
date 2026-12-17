@@ -192,3 +192,9 @@ M0-01/02/03 완료(자동화 및 바이트/행 기준선). 실제 모델 E2E·�
 | Claude Code Mod | 99 pass, 0 fail | 4.91s |
 
 총 1083회 테스트 통과(환경 중복 포함). M2 신규 정적 검사 3개 및 실제 문서 sync/충돌 회귀 2개 통과. M0 출력량 fixture와 동일(혼합 status/brief 8002 LF B, 104행, 빈 brief 0 B). M2-01~03 자동화 검증 완료. 실제 모델 E2E/토큰 실측 미검증. 다음 M3-01. 문서 전용 [skip ci], main 수정 없음.
+
+
+## 2026-12-17 — M3-01 status --brief 구현
+- 변경 범위: sched.py cmd_status의 텍스트 출력 분기만. JSON early return 및 일반 status 행 포맷/출력, 기존 ready_now·pause/away/policy/decision/comments/anomalies/backlog/settings 경고 보존. brief는 빈 상태에도 통합 브랜치/슬롯/ready_now, 상태별 집계(COMPLETED/CANCELLED 0 포함), 모든 비종료 행(상한 없음), PREVIEW_FOLLOWUP ID만 표시한다. 원문은 기존 next.
+- TestStatusBrief 신규 3개: 빈 초기화/JSON 우선/읽기 전용, 종료 및 혼합 상태와 retry/block 이유·승인 대기, 실제 통합 완료된 자동 승인 미리보기의 후속 수정 요청. 기존 M0 100+2 측정 fixture 유지. M3-03에서 경고 및 대량 회귀 확대.
+- 정적 변경 범위 확인: cmd_status 텍스트 출력 외 코드 동일. scheduler 상태/스키마/marker/검증/통합 gate, 설정 및 역할 지침 변경 없음. 실제 Python 테스트/실측은 아직 미실행(PENDING, M3 마감 CI), 실제 토큰 실측 아님. 중간 커밋 [skip ci]. 다음 M3-02. main 변경 없음.

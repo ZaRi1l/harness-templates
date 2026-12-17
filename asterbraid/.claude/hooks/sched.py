@@ -692,15 +692,24 @@ def cmd_status(a, root, cfg):
         if a.json:
             out["tasks"] = tasks
             return out
-        if not a.brief or tasks:
-            print(f"통합 브랜치: {st['integration_branch']}  슬롯: " +
-                  ", ".join(f"{p} {v['used']}/{v['limit']}" for p, v in slots.items()))
-            for t in sorted(tasks, key=lambda t: t["id"]):
-                extra = f" ← {t['deps']}" if t["deps"] and t["state"] in ("PENDING", "READY") else ""
-                why = f"  ({t['reason'][:70]})" if t["state"] in ("BLOCKED", "RETRY") and t["reason"] else ""
-                print(f"  {t['id']:<10} {t['state']:<15} {t['profile']:<9} {t['risk']:<6} "
-                      f"재시도 {t['retries']}  {t['title'][:40]}{extra}{why}")
-            print(f"지금 시작할 수 있는 구현 작업: {out['ready_now']}")
+        print(f"통합 브랜치: {st['integration_branch']}  슬롯: " +
+              ", ".join(f"{p} {v['used']}/{v['limit']}" for p, v in slots.items()))
+        visible_tasks = tasks
+        if a.brief:
+            terminal = ("COMPLETED", "CANCELLED")
+            summary = {**counts, **{state: counts.get(state, 0) for state in terminal}}
+            print("상태 집계: " + ", ".join(f"{state}={summary[state]}" for state in sorted(summary)))
+            visible_tasks = [t for t in tasks if t["state"] not in terminal]
+        for t in sorted(visible_tasks, key=lambda t: t["id"]):
+            extra = f" ← {t['deps']}" if t["deps"] and t["state"] in ("PENDING", "READY") else ""
+            why = f"  ({t['reason'][:70]})" if t["state"] in ("BLOCKED", "RETRY") and t["reason"] else ""
+            print(f"  {t['id']:<10} {t['state']:<15} {t['profile']:<9} {t['risk']:<6} "
+                  f"재시도 {t['retries']}  {t['title'][:40]}{extra}{why}")
+        print(f"지금 시작할 수 있는 구현 작업: {out['ready_now']}")
+        if a.brief:
+            followup = sorted({item["id"] for item in attention(st) if item["state"] == "PREVIEW_FOLLOWUP"})
+            if followup:
+                print(f"미리보기 후속 수정 요청: {followup} (sched next에서 상세 확인)")
         if st["paused"]:
             print(f"새 배정 일시 중지: {st['paused'].get('reason') or '사유 없음'} (sched resume)")
         pol = decision_policy(st)

@@ -631,6 +631,91 @@ class TestEngineVersion(ModsCase):
         self.assertEqual(path.read_bytes(), before)  # 복구는 상태를 쓰지 않는다
 
 
+class TestStatusBrief(ModsCase):
+    """Brief is a read-only view, not a new state or verification policy."""
+
+    def rows(self, output):
+        return {line.split()[0] for line in output.splitlines() if line.startswith("  ")}
+
+    def assert_read_only_views(self):
+        common = Path(self.repo.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+        files = [common / "claude-auto" / name for name in ("state.json", "dashboard.json")]
+        before = [p.read_bytes() for p in files]
+        head = self.head()
+        detail = self.ok("status")
+        brief = self.ok("status", "--brief")
+        data = self.ok("status", "--json")
+        self.assertEqual(self.ok("status", "--json", "--brief"), data)
+        self.assertEqual([p.read_bytes() for p in files], before)
+        self.assertEqual(self.head(), head)
+        return detail, brief, data
+
+    def test_empty_initialized_brief_has_header_and_zero_terminal_counts(self):
+        detail, brief, data = self.assert_read_only_views()
+        for output in (detail, brief):
+            self.assertIn("통합 브랜치: integration", output)
+            self.assertIn("슬롯:", output)
+            self.assertIn("지금 시작할 수 있는 구현 작업: []", output)
+        self.assertIn("CANCELLED=0", brief)
+        self.assertIn("COMPLETED=0", brief)
+        self.assertNotIn("상태 집계:", detail)
+        self.assertEqual(self.rows(brief), set())
+        self.assertEqual(data["counts"], {})
+
+    def test_terminal_and_mixed_states_only_hide_terminal_rows(self):
+        self.add("DOC-DONE", paths="docs/asterbraid/research/", profile="research", risk="low")
+        doc = self.ok("start", "DOC-DONE", "--pool", "research", "--agent", "researcher")["output"]
+        p = self.repo.path / doc
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("research result\n", encoding="utf-8")
+        self.ok("done", "DOC-DONE", "--close", "--notes", doc)
+        self.add("OLD-CANCEL", paths="old/")
+        self.ok("cancel", "OLD-CANCEL", "--reason", "obsolete")
+        detail, brief, _ = self.assert_read_only_views()
+        self.assertEqual(self.rows(detail), {"DOC-DONE", "OLD-CANCEL"})
+        self.assertEqual(self.rows(brief), set())
+        self.assertIn("COMPLETED=1", brief)
+        self.assertIn("CANCELLED=1", brief)
+        self.add("LIVE-READY", paths="ready/")
+        self.add("LIVE-RUN", paths="run/")
+        self.ok("start", "LIVE-RUN", "--pool", "implement", "--agent", "impl")
+        self.add("LIVE-RETRY", paths="retry/")
+        self.ok("start", "LIVE-RETRY", "--pool", "implement", "--agent", "impl2")
+        self.ok("fail", "LIVE-RETRY", "--reason", "retry sentinel")
+        self.add("LIVE-BLOCK", paths="blocked/")
+        self.ok("block", "LIVE-BLOCK", "--reason", "blocked sentinel")
+        self.preview_ready("UI")
+        detail, brief, data = self.assert_read_only_views()
+        active = {"LIVE-READY", "LIVE-RUN", "LIVE-RETRY", "LIVE-BLOCK", "UI"}
+        self.assertEqual(self.rows(detail), active | {"DOC-DONE", "OLD-CANCEL"})
+        self.assertEqual(self.rows(brief), active)
+        for text in ("retry sentinel", "blocked sentinel", "AWAITING_APPROVAL", "READY=1", "RETRY=1", "BLOCKED=1"):
+            self.assertIn(text, brief)
+        self.assertIn("LIVE-READY", data["ready_now"])
+
+    def test_completed_auto_preview_followup_not_hidden_or_copied(self):
+        self.preview_ready()
+        self.ok("decision-policy", "all")
+        self.ok("approve", "UI", "--by", "manager")
+        self.ok("start", "UI", "--pool", "implement", "--agent", "impl")
+        wt = self.worktree("UI", {"ui/index.html": "<h1>UI</h1>\n"})
+        self.ok("submit", "UI", cwd=wt)
+        sha = self.repo.git("rev-parse", "HEAD", cwd=wt)
+        self.ok("start", "UI", "--pool", "verify", "--agent", "v1")
+        self.ok("evidence", "UI", "--verifier", "v1", "--verdict", "PASS", "--sha", sha)
+        self.assertEqual(self.integrate("UI")[:2], (0, "MERGED"))
+        feedback = "long followup text " * 20
+        self.assertEqual(self.ok("revise", "UI", "--version", "1", "--feedback", feedback)["state"], "COMPLETED")
+        detail, brief, _ = self.assert_read_only_views()
+        self.assertIn("UI", self.rows(detail))
+        self.assertNotIn("UI", self.rows(brief))
+        self.assertIn("미리보기 후속 수정 요청: ['UI']", brief)
+        self.assertNotIn(feedback.strip(), brief)
+        attention = self.ok("next", "--pool", "implement")["attention"]
+        self.assertTrue(any(a["id"] == "UI" and a["state"] == "PREVIEW_FOLLOWUP" and feedback.strip() in a["why"]
+                            for a in attention))
+
+
 class TestProjectMap(ModsCase):
     """시작 준비 9: 기존 프로젝트의 지도는 researcher 작업(MAP)으로 만들고 노트와 함께 닫는다."""
 
