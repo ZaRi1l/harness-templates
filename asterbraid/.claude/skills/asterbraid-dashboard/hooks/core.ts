@@ -61,6 +61,12 @@ export type Config = {
   uiLanguage: Language
 }
 
+export const PALETTES = ['theme', 'night', 'campfire', 'forest', 'rose', 'charcoal', 'paper'] as const satisfies readonly Palette[]
+// 뺀 파란 계열 테마(e2e7 뒤): 골라 둔 화면·설정은 남은 파란 테마인 밤하늘로 읽는다
+const RETIRED_PALETTES: readonly string[] = ['dracula', 'nord', 'catppuccin-mocha', 'slate-dark']
+export const asPalette = (v: unknown): Palette | null =>
+  (PALETTES as readonly unknown[]).includes(v) ? (v as Palette) : RETIRED_PALETTES.includes(v as string) ? 'night' : null
+
 function createCore(language: Language) {
 const trUi = translator(language)
 const SCHEMA_VERSION = 1
@@ -87,7 +93,6 @@ const EMPTY_META: SnapMeta = { root: null, stateDir: null, readAtMs: 0, checkedM
 // 색은 이 표 한 곳에서 정한다(6-1·4-15). theme는 터미널 테마 키(밝은 터미널도 맞는다), 나머지는 바탕까지 직접 칠한다.
 // 기준(테스트가 지킨다): 본문 7:1·흐린 글씨와 상태색 4.5:1 이상 대비, 상태색 다섯 개(accent·info·ok·warn·err)는 서로 ΔE 20 이상.
 // 바탕 색조를 테마마다 다르게 둔다(e2e7 뒤: 예전 다섯 테마는 바탕이 모두 남색 계열이었고 흐린 글씨가 2.4~3.8:1이었다).
-const PALETTES = ['theme', 'night', 'campfire', 'forest', 'rose', 'charcoal', 'paper'] as const satisfies readonly Palette[]
 const PALETTE_LABEL: Record<Palette, string> = {
   theme: trUi('테마'), night: trUi('밤하늘'), campfire: trUi('모닥불'), forest: trUi('숲'), rose: trUi('장미'), charcoal: trUi('숯'), paper: trUi('종이'),
 }
@@ -113,10 +118,6 @@ const TONES: Record<Palette, Record<Tone, string | undefined>> = {
 const toneColor = (p: Palette, t: Tone) => TONES[p][t]
 /** theme에서는 dim을 dimColor로 그린다(색을 정하지 않는다). 나머지는 표의 흐린 색을 직접 쓴다. */
 const toneDim = (p: Palette, t: Tone) => p === 'theme' && t === 'dim'
-// 뺀 파란 계열 테마(e2e7 뒤): 골라 둔 화면·설정은 남은 파란 테마인 밤하늘로 읽는다
-const RETIRED_PALETTES: readonly string[] = ['dracula', 'nord', 'catppuccin-mocha', 'slate-dark']
-const asPalette = (v: unknown): Palette | null =>
-  (PALETTES as readonly unknown[]).includes(v) ? (v as Palette) : RETIRED_PALETTES.includes(v as string) ? 'night' : null
 
 // ---------------------------------------------------------------- 상태 표기 (색만으로 구분하지 않게 기호와 글자를 함께 쓴다)
 
@@ -1065,27 +1066,6 @@ const queueLines = (snap: Snapshot, filter: QueueFilter, expanded: string | null
   return out
 }
 
-// ---------------------------------------------------------------- 설정
-
-
-const clamp = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d)
-const parseConfig = (o: Readonly<Record<string, unknown>>): Config => ({
-  openOnStart: o.openOnStart !== false,
-  layout: (['auto', 'mini', 'compact', 'wide'] as const).includes(o.layout as Layout) ? (o.layout as Layout) : 'auto',
-  paneColumns: clamp(o.paneColumns, 40, 200, 90),
-  refreshMs: clamp(o.refreshSeconds, 1, 30, 1) * 1000,
-  allowActions: o.allowActions !== false,
-  toolDetail: o.toolDetail === 'masked' ? 'masked' : 'names',
-  launcher: ['uv', 'python', 'python3', 'py'].includes(o.launcher as string) ? (o.launcher as string) : 'uv',
-  maxEvents: clamp(o.maxEvents, 50, 1000, 300),
-  statusLine: o.statusLine !== false,
-  notify: o.notify !== false,
-  stallMs: clamp(o.stallMinutes, 1, 120, 10) * 60_000,
-  tellManager: o.tellManager === true,
-  palette: asPalette(o.palette) ?? 'theme',
-  uiLanguage: asLanguage(o.uiLanguage) ?? 'ko',
-})
-
 /** 대기(다시 쓰일 수 있는 idle)·끝남(끝났거나 더 쓰일 일이 없는 idle) 에이전트. */
 const doneGroups = (snap: Snapshot | null, runs: Run[]) => {
   const rest = runs.filter(r => r.status !== 'running').reverse()
@@ -1399,7 +1379,28 @@ const miniLines = (snap: Snapshot, meta: SnapMeta, runs: Run[], width: number, w
 }
 return { SCHEMA_VERSION, TABS, TAB_LABEL, FILTERS, FILTER_LABEL, POOLS, POOL_LABEL, REVIEW_MODES, AWAY_SHOWN, REVIEW_LABEL, PRIORITY_STATES, canReprioritize, DEFAULT_VIEW, EMPTY_META, PALETTES, PALETTE_LABEL, paletteBackground, toneColor, toneDim, asPalette, STATE_MARK, mark, inFilter, listOf, normalizeView, parseSnapshot, parseMarker, upsertRun, GHOST_GRACE_MS, unobservedHolders, redact, stripControl, toolSummary, charWidth, strWidth, fit, pad, lineWidth, fitLine, pickLayout, ms, fmtDur, ago, short, HELP, RATES, stepRate, parseCommand, canReviseAutoPreview, schedArgs, launcherArgv, joinPath, parentDir, gitdirOf, isInside, isPreviewFile, docPath, previewTarget, openerArgv, runningRuns, applyAgentList, applyTurnComplete, settleBySnapshot, slotUsed, openDecisions, reviewingDecisions, awaiting, pendingAway, awayLines, poolRound, retired, mergeTaskTokens, taskTokenSummary, progress, statusText, bottlenecks, changes, REPEAT_FAILS, applyBatch, addCall, anomalies, anomalyKey, pushActivity, section, rule, bar, wrapText, STUCK_MS, stuckReason, headerLines, overviewLines, backlogPointer, backlogLines, costText, queueLines, parseConfig, doneGroups, agentModelLabel, liveDependents, agentLines, timelineLines, gitLines, metricLines, peakRunning, activityLines, miniLines }
 }
+// ---------------------------------------------------------------- 설정
+
+
+const clamp = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d)
+export const parseConfig = (o: Readonly<Record<string, unknown>>): Config => ({
+  openOnStart: o.openOnStart !== false,
+  layout: (['auto', 'mini', 'compact', 'wide'] as const).includes(o.layout as Layout) ? (o.layout as Layout) : 'auto',
+  paneColumns: clamp(o.paneColumns, 40, 200, 90),
+  refreshMs: clamp(o.refreshSeconds, 1, 30, 1) * 1000,
+  allowActions: o.allowActions !== false,
+  toolDetail: o.toolDetail === 'masked' ? 'masked' : 'names',
+  launcher: ['uv', 'python', 'python3', 'py'].includes(o.launcher as string) ? (o.launcher as string) : 'uv',
+  maxEvents: clamp(o.maxEvents, 50, 1000, 300),
+  statusLine: o.statusLine !== false,
+  notify: o.notify !== false,
+  stallMs: clamp(o.stallMinutes, 1, 120, 10) * 60_000,
+  tellManager: o.tellManager === true,
+  palette: asPalette(o.palette) ?? 'theme',
+  uiLanguage: asLanguage(o.uiLanguage) ?? 'ko',
+})
+
 const koreanCore = createCore('ko')
 const englishCore = createCore('en')
 export const presentation = (language: Language) => language === 'en' ? englishCore : koreanCore
-export const { SCHEMA_VERSION, TABS, TAB_LABEL, FILTERS, FILTER_LABEL, POOLS, POOL_LABEL, REVIEW_MODES, AWAY_SHOWN, REVIEW_LABEL, PRIORITY_STATES, canReprioritize, DEFAULT_VIEW, EMPTY_META, PALETTES, PALETTE_LABEL, paletteBackground, toneColor, toneDim, asPalette, STATE_MARK, mark, inFilter, listOf, normalizeView, parseSnapshot, parseMarker, upsertRun, GHOST_GRACE_MS, unobservedHolders, redact, stripControl, toolSummary, charWidth, strWidth, fit, pad, lineWidth, fitLine, pickLayout, ms, fmtDur, ago, short, HELP, RATES, stepRate, parseCommand, canReviseAutoPreview, schedArgs, launcherArgv, joinPath, parentDir, gitdirOf, isInside, isPreviewFile, docPath, previewTarget, openerArgv, runningRuns, applyAgentList, applyTurnComplete, settleBySnapshot, slotUsed, openDecisions, reviewingDecisions, awaiting, pendingAway, awayLines, poolRound, retired, mergeTaskTokens, taskTokenSummary, progress, statusText, bottlenecks, changes, REPEAT_FAILS, applyBatch, addCall, anomalies, anomalyKey, pushActivity, section, rule, bar, wrapText, STUCK_MS, stuckReason, headerLines, overviewLines, backlogPointer, backlogLines, costText, queueLines, parseConfig, doneGroups, agentModelLabel, liveDependents, agentLines, timelineLines, gitLines, metricLines, peakRunning, activityLines, miniLines } = koreanCore
+export const { SCHEMA_VERSION, TABS, TAB_LABEL, FILTERS, FILTER_LABEL, POOLS, POOL_LABEL, REVIEW_MODES, AWAY_SHOWN, REVIEW_LABEL, PRIORITY_STATES, canReprioritize, DEFAULT_VIEW, EMPTY_META, PALETTE_LABEL, paletteBackground, toneColor, toneDim, STATE_MARK, mark, inFilter, listOf, normalizeView, parseSnapshot, parseMarker, upsertRun, GHOST_GRACE_MS, unobservedHolders, redact, stripControl, toolSummary, charWidth, strWidth, fit, pad, lineWidth, fitLine, pickLayout, ms, fmtDur, ago, short, HELP, RATES, stepRate, parseCommand, canReviseAutoPreview, schedArgs, launcherArgv, joinPath, parentDir, gitdirOf, isInside, isPreviewFile, docPath, previewTarget, openerArgv, runningRuns, applyAgentList, applyTurnComplete, settleBySnapshot, slotUsed, openDecisions, reviewingDecisions, awaiting, pendingAway, awayLines, poolRound, retired, mergeTaskTokens, taskTokenSummary, progress, statusText, bottlenecks, changes, REPEAT_FAILS, applyBatch, addCall, anomalies, anomalyKey, pushActivity, section, rule, bar, wrapText, STUCK_MS, stuckReason, headerLines, overviewLines, backlogPointer, backlogLines, costText, queueLines, doneGroups, agentModelLabel, liveDependents, agentLines, timelineLines, gitLines, metricLines, peakRunning, activityLines, miniLines } = koreanCore
