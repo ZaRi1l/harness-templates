@@ -13,6 +13,11 @@
 4. 진행은 관제 Pane(`/asterbraid`)에서 본다. 미리보기 승인·결정은 4번 탭의 버튼이나 manager와의 대화로 답한다. 밤새 맡기려면 7번 탭 [자리 비움].
 5. 끝나면 manager가 `docs/asterbraid/reports/`에 끝 보고를 쓴다. `integration` 브랜치를 확인하고 `main`에는 사용자가 직접 반영한다.
 
+## 언어판과 Pane 언어
+- 이 폴더는 한국어 프롬프트판이다. 영어 프롬프트판은 [asterbraid-en](../asterbraid-en/)이다.
+- 설치 시 언어판을 선택하고 업데이트는 같은 언어판의 `asterbraid.py`로 한다. 기존 설치 기록은 한국어로 간주한다.
+- Pane의 **명령 → 화면 언어**에서 한국어(기본) 또는 English를 선택한다. 선택은 저장되며 프롬프트·작업 상태에는 영향을 주지 않는다. 사용자 작성 문서와 엔진의 원본 진단은 번역하지 않는다.
+
 ## 흐름
 ```mermaid
 flowchart TD

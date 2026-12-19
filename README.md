@@ -41,6 +41,11 @@ flowchart TD
 ```
 각 템플릿의 자세한 흐름도는 그 폴더의 README "흐름" 절에 있다.
 
+## AsterBraid 언어판
+- [한국어판 (`asterbraid/`)](asterbraid/): 기존 프롬프트와 문서.
+- [영어판 (`asterbraid-en/`)](asterbraid-en/): 같은 실행 계약과 코드의 영어 프롬프트·문서. 내부 에이전트는 영어로 작업하고 사용자에게는 사용자 언어로 답한다.
+- 설치할 폴더를 하나 선택한다. 기존 설치는 같은 언어판으로 업데이트한다. 두 언어판의 Pane은 기본 한국어이며, **명령 탭 → 화면 언어**에서 한국어/English를 선택할 수 있다. 이 설정은 프롬프트 언어와 독립이다.
+
 ## 공통 적용 방법
 1. 고른 템플릿의 `CLAUDE.md`와 `.claude/`를 프로젝트 루트(git 저장소)에 복사한다. 기존 파일이 있으면 합친다. `asterbraid`는 `uv run --no-project python asterbraid/asterbraid.py install <프로젝트 폴더>`가 복사·합치기를 한다.
 2. `CLAUDE.md`의 TODO를 채우고 `.claude/hooks/verify.config.json`을 프로젝트 테스트 명령에 맞춘다.

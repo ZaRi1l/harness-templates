@@ -107,6 +107,10 @@ def read_jsonl_tail(path: Path, n: int) -> list:
     return out
 
 
+def is_backlog_heading(line: str) -> bool:
+    return re.match(r"^##\s*(?:남은 일|Remaining Work)\b", line.strip(), re.IGNORECASE) is not None
+
+
 def backlog(root: Path) -> list:
     """docs/asterbraid/INDEX.md의 `## 남은 일` 표(남은 일 | 종류 | 출처). manager가 끝·중간 인계 때 고친다. 없으면 빈 목록."""
     try:
@@ -117,7 +121,7 @@ def backlog(root: Path) -> list:
     for line in text.splitlines():
         s = line.strip()
         if s.startswith("#"):
-            inside, header = re.match(r"^##\s*남은 일\b", s) is not None, True
+            inside, header = is_backlog_heading(s), True
             continue
         if not inside or not s.startswith("|"):
             continue

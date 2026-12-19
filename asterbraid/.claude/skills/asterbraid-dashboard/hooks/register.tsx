@@ -7,6 +7,8 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Activity, Decision, DecisionMode, DocView, ModelEdit, Palette, Run, SnapMeta, Snapshot, Tab, TaskTokens, Usage, View } from '../types'
 import * as C from './core'
 import * as M from './model-policy'
+import { asLanguage, translator } from './i18n'
+import type { Language } from './i18n'
 
 const PANE = 'asterbraid'
 const TITLE = 'AsterBraid'
@@ -24,7 +26,7 @@ const modelEditA = atom({ plugin: 'asterbraid-dashboard', key: 'modelEdit' } as 
 const DOC_LINES = 60
 
 // 팔레트는 core의 표 한 곳에서 정한다(색·바탕·뺀 테마 처리)
-const { PALETTES, PALETTE_LABEL, toneColor, toneDim, paletteBackground } = C
+const { PALETTES, toneColor, toneDim, paletteBackground } = C
 
 export const DECISION_MODES: readonly DecisionMode[] = ['direct', 'away', 'all'] as const
 export const isDecisionMode = (m: unknown): m is DecisionMode => typeof m === 'string' && (DECISION_MODES as readonly string[]).includes(m)
@@ -57,6 +59,8 @@ let checkingApprovals = false
 let recheckApprovals = false
 let rateSec: number | null = null // Pane에서 고른 갱신 간격(초). 리로드 뒤에는 $.store에서 다시 읽는다
 const RATE_KEY = 'refreshSeconds'
+const LANGUAGE_KEY = 'uiLanguage'
+const languageOf = async ($: EngineInterface): Promise<Language> => asLanguage(await $.store.get(LANGUAGE_KEY).catch(() => null)) ?? cfg.uiLanguage
 const refreshMs = () => (rateSec ?? cfg.refreshMs / 1000) * 1000
 const pendingTools = new Map<string, C.ToolBatch>() // 도구 호출마다 상태를 쓰지 않고 틱마다 모아 쓴다
 const warned = new Set<string>() // 이미 알린 경고. 사라지면 지워 다시 생기면 또 알린다
@@ -174,7 +178,8 @@ async function poll($: EngineInterface, force = false) {
 async function showStatus($: EngineInterface) {
   if (!cfg.statusLine) return
   const [snap, meta, runs, now] = await Promise.all([read($, snapA), read($, metaA), read($, runsA), $.clock.now()])
-  $.ui.status(C.statusText(snap, meta, runs, C.anomalies(snap, runs, now, cfg.stallMs)))
+  const P = C.presentation(await languageOf($))
+  $.ui.status(P.statusText(snap, meta, runs, P.anomalies(snap, runs, now, cfg.stallMs)))
 }
 
 /** 새로 생긴 경고만 알린다. tellManager를 켰을 때만 manager가 읽는 메모로 덧붙인다(기본은 화면·토스트만). */
@@ -683,6 +688,10 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     ensureTimer($) // 그리기는 상태를 쓰지 않는다. 타이머만 켠다(이미 있으면 아무것도 안 한다)
+    const language = await languageOf($)
+    const trUi = translator(language)
+    const P = C.presentation(language)
+    const PALETTE_LABEL = P.PALETTE_LABEL
     const els = $.ui.resolve(e)
     const { Box, Text, Button, Select } = els
     const Input = 'Input' in els ? els.Input : null
@@ -691,7 +700,7 @@ export const register: Register = (on, options) => {
     ])
     const view = normalizeView(view0)
     const modelRead = view.tab === 'models' && meta.root
-      ? await readModels($, meta.root).then(policy => ({ policy, error: '' })).catch(err => ({ policy: null, error: C.fit(C.redact(C.stripControl(err instanceof Error ? err.message : String(err))), 800) }))
+      ? await readModels($, meta.root).then(policy => ({ policy, error: '' })).catch(err => ({ policy: null, error: P.fit(P.redact(P.stripControl(err instanceof Error ? err.message : String(err))), 800) }))
       : { policy: null, error: '' }
     const modelPolicy = modelRead.policy
     const modelEdit = view.tab === 'models' ? await read($, modelEditA) : EMPTY_MODEL_EDIT
@@ -706,7 +715,7 @@ export const register: Register = (on, options) => {
     const curRate = typeof rate === 'number' ? rate : cfg.refreshMs / 1000
     const tok = (snap ? ((await $.store.get(`tok:${snap.project.root}`).catch(() => null)) ?? {}) : {}) as TaskTokens
     const W = Math.max(24, e.props.bodyColumns)
-    const layout = C.pickLayout(view.layout ?? cfg.layout, e.props.placement, W)
+    const layout = P.pickLayout(view.layout ?? cfg.layout, e.props.placement, W)
 
     const seg = (s: C.Seg) => (
       <Text {...toneP(s.tone ?? 'plain')} bold={s.bold}>
@@ -723,71 +732,80 @@ export const register: Register = (on, options) => {
       return (
         <Box flexDirection="column" width={W} {...bg}>
           <Text bold {...toneP('accent')}>✦ ASTERBRAID</Text>
-          <Text {...toneP(meta.error ? 'warn' : 'plain')} wrap="wrap">{meta.error ?? '스냅샷을 읽는 중'}</Text>
-          <Text {...dimP} wrap="wrap">manager가 `sched init` 뒤 작업을 등록하면 여기에 보인다. /asterbraid refresh</Text>
+          <Text {...toneP(meta.error ? 'warn' : 'plain')} wrap="wrap">{meta.error ?? trUi('스냅샷을 읽는 중')}</Text>
+          <Text {...dimP} wrap="wrap">{trUi("manager가 `sched init` 뒤 작업을 등록하면 여기에 보인다. /asterbraid refresh")}</Text>
         </Box>
       )
     }
 
-    const warns = C.anomalies(snap, runs, now, cfg.stallMs)
-    if (layout === 'mini') return <Box flexDirection="column" width={W} {...bg}>{lines(C.miniLines(snap, meta, runs, W, warns))}</Box>
+    const warns = P.anomalies(snap, runs, now, cfg.stallMs)
+    if (layout === 'mini') return <Box flexDirection="column" width={W} {...bg}>{lines(P.miniLines(snap, meta, runs, W, warns))}</Box>
 
-    const say = (text: string) => setView($, v => ({ ...v, lastAction: `ℹ ${C.fit(text, 400)}` }))
-    const userWait = C.awaiting(snap).length + C.openDecisions(snap).length
+    const say = (text: string) => setView($, v => ({ ...v, lastAction: `ℹ ${P.fit(text, 400)}` }))
+    const userWait = P.awaiting(snap).length + P.openDecisions(snap).length
     const tabs = (
       <Box flexWrap="wrap" columnGap={1}>
-        {C.TABS.map((t, i) => {
+        {P.TABS.map((t, i) => {
           const active = view.tab === t
           const badge = t === 'decisions' && userWait ? ` ${userWait}` : ''
           const count = t === 'backlog' && snap.backlog.length ? ` ${snap.backlog.length}` : '' // 알림이 아니라 개수라 흐린 색 그대로
           return (
             <Button key={`tab-${t}`} plain hotkey={String(i + 1)} onPress={() => setView($, v => ({ ...v, tab: t as Tab }))}>
-              <Text bold={active} inverse={active} {...toneP(active ? 'accent' : badge ? 'warn' : 'dim')}>{` ${C.TAB_LABEL[t]}${badge}${count} `}</Text>
+              <Text bold={active} inverse={active} {...toneP(active ? 'accent' : badge ? 'warn' : 'dim')}>{` ${P.TAB_LABEL[t]}${badge}${count} `}</Text>
             </Button>
           )
         })}
       </Box>
     )
 
-    const LAYOUT_LABEL: Record<string, string> = { auto: '자동', compact: '좁게', wide: '넓게', mini: '요약' }
+    const LAYOUT_LABEL: Record<string, string> = { auto: trUi('자동'), compact: trUi('좁게'), wide: trUi('넓게'), mini: trUi('요약') }
     const nextLayout = (l: string) => (l === 'auto' ? 'compact' : l === 'compact' ? 'wide' : 'auto') as 'auto' | 'compact' | 'wide'
 
     const commands = () => {
       const curLayout = view.layout ?? cfg.layout
-            return (
+      return (
         <Box flexDirection="column">
-          {line(C.section('화면', W))}
+          {line(P.section(trUi('화면'), W))}
           <Box flexWrap="wrap" columnGap={1}>
-            <Button key="cmd-refresh" label="새로고침" onPress={() => refreshNow($).then(say)} />
-            <Button key="cmd-dashboard" label="브라우저 대시보드" onPress={() => openPreview($, null, null).then(say)} />
-            <Button key="cmd-layout" label={`배치: ${LAYOUT_LABEL[curLayout] ?? curLayout}`} onPress={() => setView($, v => ({ ...v, layout: nextLayout(curLayout) }))} />
-            <Button key="cmd-close" label="Pane 닫기" onPress={() => $.ui.close({ id: PANE })} />
+            <Button key="cmd-refresh" label={trUi("새로고침")} onPress={() => refreshNow($).then(say)} />
+            <Button key="cmd-dashboard" label={trUi("브라우저 대시보드")} onPress={() => openPreview($, null, null).then(say)} />
+            <Button key="cmd-layout" label={trUi`배치: ${LAYOUT_LABEL[curLayout] ?? curLayout}`} onPress={() => setView($, v => ({ ...v, layout: nextLayout(curLayout) }))} />
+            <Button key="cmd-close" label={trUi("Pane 닫기")} onPress={() => $.ui.close({ id: PANE })} />
           </Box>
           <Box columnGap={1}>
-            <Text {...plainP}>{`갱신 ${curRate}초`}</Text>
-            <Button key="rate-down" label="−" plain onPress={() => setRate($, C.stepRate(curRate, -1)).then(say)} />
-            <Button key="rate-up" label="+" plain onPress={() => setRate($, C.stepRate(curRate, 1)).then(say)} />
+            <Text {...plainP}>{trUi`갱신 ${curRate}초`}</Text>
+            <Button key="rate-down" label="−" plain onPress={() => setRate($, P.stepRate(curRate, -1)).then(say)} />
+            <Button key="rate-up" label="+" plain onPress={() => setRate($, P.stepRate(curRate, 1)).then(say)} />
           </Box>
-          <Select key="palette" label="색" value={pal}
+          <Select key="palette" label={trUi("색")} value={pal}
             options={PALETTES.map(p => ({ value: p, label: PALETTE_LABEL[p] }))}
-            onSelect={p => { const next = C.asPalette(p); if (next) void setView($, v => ({ ...v, palette: next })).then(() => openPane($)) }} />
-          {line(C.section('사용자 차례', W))}
+            onSelect={p => { const next = P.asPalette(p); if (next) void setView($, v => ({ ...v, palette: next })).then(() => openPane($)) }} />
+          <Select key="ui-language" label={trUi('화면 언어')} value={language}
+            options={[{ value: 'ko', label: '한국어' }, { value: 'en', label: 'English' }]}
+            onSelect={async value => {
+              const next = asLanguage(value)
+              if (!next || next === language) return
+              await $.store.set(LANGUAGE_KEY, next)
+              await setView($, v => ({ ...v, lastAction: translator(next)('언어 설정 변경') }))
+              await showStatus($)
+            }} />
+          {line(P.section(trUi('사용자 차례'), W))}
           <Box columnGap={1}>
-            <Button key="cmd-decisions" label={`승인·결정 열기 (${userWait}건)`} variant={userWait ? 'primary' : undefined} onPress={() => setView($, v => ({ ...v, tab: 'decisions' }))} />
-            <Text {...dimP}>미리보기 승인·수정 요청과 결정은 그탭의 버튼으로 한다</Text>
+            <Button key="cmd-decisions" label={trUi`승인·결정 열기 (${userWait}건)`} variant={userWait ? 'primary' : undefined} onPress={() => setView($, v => ({ ...v, tab: 'decisions' }))} />
+            <Text {...dimP}>{trUi("미리보기 승인·수정 요청과 결정은 그탭의 버튼으로 한다")}</Text>
           </Box>
-          {can && line(C.section('진행', W))}
+          {can && line(P.section(trUi('진행'), W))}
           {can && (
             <Box columnGap={1}>
               {snap.paused ? (
-                <Button key="cmd-resume" label="배정 재개" variant="primary" onPress={() => act($, { kind: 'resume' })} />
+                <Button key="cmd-resume" label={trUi("배정 재개")} variant="primary" onPress={() => act($, { kind: 'resume' })} />
               ) : (
-                <Button key="cmd-pause" label="새 배정 일시 중지" onPress={() => act($, { kind: 'pause', reason: 'TUI에서 일시 중지' })} />
+                <Button key="cmd-pause" label={trUi("새 배정 일시 중지")} onPress={() => act($, { kind: 'pause', reason: 'TUI에서 일시 중지' })} />
               )}
-              <Text {...dimP}>{snap.paused ? `중지됨: ${snap.paused.reason}` : '실행 중인 에이전트는 계속된다'}</Text>
+              <Text {...dimP}>{snap.paused ? trUi`중지됨: ${snap.paused.reason}` : trUi('실행 중인 에이전트는 계속된다')}</Text>
             </Box>
           )}
-          {can && line(C.section('사용자 결정 위임', W))}
+          {can && line(P.section(trUi('사용자 결정 위임'), W))}
           {can && (() => {
             const current: DecisionMode = isDecisionMode(snap.decision_policy)
               ? snap.decision_policy
@@ -795,36 +813,36 @@ export const register: Register = (on, options) => {
             const draft: DecisionMode = isDecisionMode(view.pendingDecisionMode) ? view.pendingDecisionMode : current
             return (
               <Box flexDirection="column">
-                <Text {...plainP} wrap="wrap">{`현재: ${DECISION_LABEL[current]} · 선택: ${DECISION_LABEL[draft]}${draft === current ? ' (변경 없음)' : ' (아직 적용 안 함)'}`}</Text>
-                <Select key="decision-mode" label="결정 모드" value={draft}
-                  options={DECISION_MODES.map(mode => ({ value: mode, label: DECISION_LABEL[mode] }))}
+                <Text {...plainP} wrap="wrap">{trUi`현재: ${trUi(DECISION_LABEL[current])} · 선택: ${trUi(DECISION_LABEL[draft])}${draft === current ? trUi(' (변경 없음)') : trUi(' (아직 적용 안 함)')}`}</Text>
+                <Select key="decision-mode" label={trUi("결정 모드")} value={draft}
+                  options={DECISION_MODES.map(mode => ({ value: mode, label: trUi(DECISION_LABEL[mode]) }))}
                   onSelect={mode => { if (isDecisionMode(mode)) void setView($, v => ({ ...v, pendingDecisionMode: mode })) }} />
-                <Text {...dimP} wrap="wrap">{DECISION_HELP[draft]}</Text>
-                {draft !== current && <Button key="decision-mode-apply" label={`적용: ${DECISION_LABEL[draft]}`} variant="primary" onPress={() => act($, { kind: 'decisionMode', mode: draft })} />}
-                <Text {...dimP} wrap="wrap">고른 뒤 적용해야 바뀐다. Claude Code 도구 권한 auto 모드와는 다르며, 일시 중지·안전 게이트·검증·통합 제한을 바꾸지 않는다.</Text>
+                <Text {...dimP} wrap="wrap">{trUi(DECISION_HELP[draft])}</Text>
+                {draft !== current && <Button key="decision-mode-apply" label={trUi`적용: ${trUi(DECISION_LABEL[draft])}`} variant="primary" onPress={() => act($, { kind: 'decisionMode', mode: draft })} />}
+                <Text {...dimP} wrap="wrap">{trUi("고른 뒤 적용해야 바뀐다. Claude Code 도구 권한 auto 모드와는 다르며, 일시 중지·안전 게이트·검증·통합 제한을 바꾸지 않는다.")}</Text>
               </Box>
             )
           })()}
-          {can && line(C.section('설계 검토 (큰 설계를 다른 검토자가 먼저 본다)', W))}
+          {can && line(P.section(trUi('설계 검토 (큰 설계를 다른 검토자가 먼저 본다)'), W))}
           {can && (
             <Box columnGap={1} flexWrap="wrap">
-              {C.REVIEW_MODES.map(m => (
+              {P.REVIEW_MODES.map(m => (
                 (snap.design_review_mode ?? 'deep') === m
-                  ? <Button key={`review-${m}`} label={`● ${C.REVIEW_LABEL[m]}`} variant="primary" onPress={() => act($, { kind: 'reviewMode', mode: m })} />
-                  : <Button key={`review-${m}`} label={C.REVIEW_LABEL[m] ?? m} plain onPress={() => act($, { kind: 'reviewMode', mode: m })} />
+                  ? <Button key={`review-${m}`} label={`● ${P.REVIEW_LABEL[m]}`} variant="primary" onPress={() => act($, { kind: 'reviewMode', mode: m })} />
+                  : <Button key={`review-${m}`} label={P.REVIEW_LABEL[m] ?? m} plain onPress={() => act($, { kind: 'reviewMode', mode: m })} />
               ))}
-              <Text {...dimP}>deep 설계는 검토 PASS 뒤 구현한다. 묻기면 manager가 매번 결정으로 묻는다</Text>
+              <Text {...dimP}>{trUi("deep 설계는 검토 PASS 뒤 구현한다. 묻기면 manager가 매번 결정으로 묻는다")}</Text>
             </Box>
           )}
-          {can && line(C.section('동시 실행 한도', W))}
+          {can && line(P.section(trUi('동시 실행 한도'), W))}
           {can && (
             <Box flexWrap="wrap" columnGap={3}>
-              {[...C.POOLS, 'verify'].map(pool => {
+              {[...P.POOLS, 'verify'].map(pool => {
                 const sl = snap.slots[pool]
                 const lim = sl?.limit ?? 1
                 return (
                   <Box key={`slot-${pool}`} columnGap={1}>
-                    <Text {...plainP}>{`${C.POOL_LABEL[pool]} ${pool === 'verify' ? `대기 ${sl?.queued ?? 0}` : `${sl?.used ?? 0}`}/${sl?.limit ?? '?'}`}</Text>
+                    <Text {...plainP}>{`${P.POOL_LABEL[pool]} ${pool === 'verify' ? trUi`대기 ${sl?.queued ?? 0}` : `${sl?.used ?? 0}`}/${sl?.limit ?? '?'}`}</Text>
                     <Button key={`dec-${pool}`} label="−" plain onPress={() => act($, { kind: 'limit', pool, n: Math.max(1, lim - 1) })} />
                     <Button key={`inc-${pool}`} label="+" plain onPress={() => act($, { kind: 'limit', pool, n: Math.min(16, lim + 1) })} />
                   </Box>
@@ -832,10 +850,10 @@ export const register: Register = (on, options) => {
               })}
             </Box>
           )}
-          {!can && <Text {...dimP}>읽기 전용 설정(allowActions=false)이라 상태를 바꾸는 버튼은 숨겼다</Text>}
-          {line(C.section('같은 일을 하는 명령', W))}
-          <Button key="toggle-help" label={view.expanded === 'help' ? '명령어 접기' : '명령어 보기'} onPress={() => setView($, v => ({ ...v, expanded: v.expanded === 'help' ? null : 'help' }))} />
-          {view.expanded === 'help' && C.HELP.flatMap((text, i) => C.wrapText(text, W, 3).map((t, j) => (
+          {!can && <Text {...dimP}>{trUi("읽기 전용 설정(allowActions=false)이라 상태를 바꾸는 버튼은 숨겼다")}</Text>}
+          {line(P.section(trUi('같은 일을 하는 명령'), W))}
+          <Button key="toggle-help" label={view.expanded === 'help' ? trUi('명령어 접기') : trUi('명령어 보기')} onPress={() => setView($, v => ({ ...v, expanded: v.expanded === 'help' ? null : 'help' }))} />
+          {view.expanded === 'help' && P.HELP.flatMap((text, i) => P.wrapText(text, W, 3).map((t, j) => (
             <Text key={`help-${i}-${j}`} dimColor wrap="truncate">{j ? `    ${t}` : t}</Text>
           )))}
         </Box>
@@ -845,64 +863,64 @@ export const register: Register = (on, options) => {
     const revisionInput = (id: string, version: number) => (
       <Box flexDirection="column">
         {can && Input && (view.pendingRevise?.task !== id || view.pendingRevise.version !== version) && (
-          <Input key={`fb-${id}`} label={`v${version} 수정 요청`} placeholder="무엇을 바꿀지 쓰고 Enter"
+          <Input key={`fb-${id}`} label={trUi`v${version} 수정 요청`} placeholder={trUi("무엇을 바꿀지 쓰고 Enter")}
             onSubmit={text => text.trim() ? setView($, x => ({ ...x, pendingRevise: { task: id, version, text: text.trim() } })) : undefined} />
         )}
         {can && view.pendingRevise?.task === id && view.pendingRevise.version === version && (
           <Box columnGap={1} flexWrap="wrap">
-            {line([{ text: `수정 요청으로 보낼까? "${C.fit(view.pendingRevise.text, 40)}" `, tone: 'warn' }])}
-            <Button key={`fb-send-${id}`} label="수정 요청 보내기" onPress={() => {
+            {line([{ text: trUi`수정 요청으로 보낼까? "${P.fit(view.pendingRevise.text, 40)}" `, tone: 'warn' }])}
+            <Button key={`fb-send-${id}`} label={trUi("수정 요청 보내기")} onPress={() => {
               const pr = view.pendingRevise
               return setView($, x => ({ ...x, pendingRevise: null })).then(() => pr ? act($, { kind: 'revise', task: id, version, feedback: pr.text }) : undefined)
             }} />
-            <Button key={`fb-cancel-${id}`} label="취소" onPress={() => setView($, x => ({ ...x, pendingRevise: null }))} />
+            <Button key={`fb-cancel-${id}`} label={trUi("취소")} onPress={() => setView($, x => ({ ...x, pendingRevise: null }))} />
           </Box>
         )}
       </Box>
     )
 
     const decisions = () => {
-      const waiting = C.awaiting(snap)
-      const open = C.openDecisions(snap)
-      const reviewing = C.reviewingDecisions(snap)
+      const waiting = P.awaiting(snap)
+      const open = P.openDecisions(snap)
+      const reviewing = P.reviewingDecisions(snap)
       const decisionCard = (d: Decision) => (
         <Box key={`dec-${d.id}`} flexDirection="column" marginBottom={1}>
-          {line([{ text: `? ${d.id} `, tone: 'warn', bold: true }, { text: d.title }, { text: ` · ${d.kind} · 작업 ${d.tasks.join(',') || '-'}`, tone: 'dim' },
-            ...(d.hold === 'merge' ? [{ text: ' · 통합만 대기(구현은 진행)', tone: 'info' as C.Tone }] : []),
-            ...(d.ask_user ? [{ text: ' · 직접 정함', tone: 'warn' as C.Tone }] : [])])}
+          {line([{ text: `? ${d.id} `, tone: 'warn', bold: true }, { text: d.title }, { text: trUi` · ${d.kind} · 작업 ${d.tasks.join(',') || '-'}`, tone: 'dim' },
+            ...(d.hold === 'merge' ? [{ text: trUi(' · 통합만 대기(구현은 진행)'), tone: 'info' as C.Tone }] : []),
+            ...(d.ask_user ? [{ text: trUi(' · 직접 정함'), tone: 'warn' as C.Tone }] : [])])}
           <Text {...plainP} wrap="wrap">{d.question}</Text>
-          {comparisonHref(d) && <Button key={`comparison-${d.id}`} label="비교 화면 열기" onPress={() => openComparison($, d.id).then(say)} />}
+          {comparisonHref(d) && <Button key={`comparison-${d.id}`} label={trUi("비교 화면 열기")} onPress={() => openComparison($, d.id).then(say)} />}
           {d.options.map(o => (
             <Box key={`opt-${d.id}-${o.key}`} flexDirection="column">
-              {wline([{ text: `  ${o.key}${o.key === d.recommend ? ' ★추천' : ''} `, bold: true, tone: o.key === d.recommend ? 'ok' : 'plain' }, { text: o.label }])}
+              {wline([{ text: `  ${o.key}${o.key === d.recommend ? trUi(' ★추천') : ''} `, bold: true, tone: o.key === d.recommend ? 'ok' : 'plain' }, { text: o.label }])}
               {(o.pros || o.cons) && wline([{ text: `    + ${o.pros || '-'}  − ${o.cons || '-'}`, tone: 'dim' }])}
             </Box>
           ))}
-          {d.why && <Text {...dimP} wrap="wrap">추천 이유: {d.why}</Text>}
-          {d.replaces && (d.prior_comments ?? []).map(c => wline([{ text: `  ↺ ${d.replaces} 대신 · 반영한 의견: `, tone: 'info' }, { text: c.note }]))}
-          {(d.comments ?? []).map(c => wline([{ text: '  ✎ 내 의견: ', tone: 'info', bold: true }, { text: c.note }, { text: ' · manager 확인 대기', tone: 'dim' }]))}
+          {d.why && <Text {...dimP} wrap="wrap">{trUi("추천 이유: ")}{d.why}</Text>}
+          {d.replaces && (d.prior_comments ?? []).map(c => wline([{ text: trUi`  ↺ ${d.replaces} 대신 · 반영한 의견: `, tone: 'info' }, { text: c.note }]))}
+          {(d.comments ?? []).map(c => wline([{ text: trUi('  ✎ 내 의견: '), tone: 'info', bold: true }, { text: c.note }, { text: trUi(' · manager 확인 대기'), tone: 'dim' }]))}
           {can && Input && view.pendingComment?.id !== d.id && (
             <Input
               key={`opinion-${d.id}`}
-              label="다른 안·의견"
-              placeholder="예: 상한 500개, 넘으면 경고만. Enter"
+              label={trUi("다른 안·의견")}
+              placeholder={trUi("예: 상한 500개, 넘으면 경고만. Enter")}
               onSubmit={text => (text.trim() ? setView($, x => ({ ...x, pendingComment: { id: d.id, text: text.trim() } })) : undefined)}
             />
           )}
           {can && view.pendingComment?.id === d.id && (
             <Box columnGap={1} flexWrap="wrap">
-              {line([{ text: `${d.id}에 의견으로 남길까? "${C.fit(view.pendingComment.text, 40)}" (결정은 열린 채로, manager가 반영해 다시 연다) `, tone: 'warn' }])}
-              <Button key={`opinion-send-${d.id}`} label="의견 남기기" onPress={() => {
+              {line([{ text: trUi`${d.id}에 의견으로 남길까? "${P.fit(view.pendingComment.text, 40)}" (결정은 열린 채로, manager가 반영해 다시 연다) `, tone: 'warn' }])}
+              <Button key={`opinion-send-${d.id}`} label={trUi("의견 남기기")} onPress={() => {
                 const pc = view.pendingComment
                 return setView($, x => ({ ...x, pendingComment: null })).then(() => (pc ? act($, { kind: 'comment', id: d.id, note: pc.text }) : undefined))
               }} />
-              <Button key={`opinion-cancel-${d.id}`} label="취소" onPress={() => setView($, x => ({ ...x, pendingComment: null }))} />
+              <Button key={`opinion-cancel-${d.id}`} label={trUi("취소")} onPress={() => setView($, x => ({ ...x, pendingComment: null }))} />
             </Box>
           )}
           {can && (
             <Box columnGap={1} flexWrap="wrap">
               {d.options.map(o => (
-                <Button key={`pick-${d.id}-${o.key}`} label={`${o.key} 선택`} onPress={() => act($, { kind: 'decide', id: d.id, choice: o.key, note: '' })} />
+                <Button key={`pick-${d.id}-${o.key}`} label={trUi`${o.key} 선택`} onPress={() => act($, { kind: 'decide', id: d.id, choice: o.key, note: '' })} />
               ))}
             </Box>
           )}
@@ -910,25 +928,25 @@ export const register: Register = (on, options) => {
       )
       return (
         <Box flexDirection="column">
-          <Button key="open-dashboard" label="미리보기 대시보드 열기(브라우저)" onPress={async () => setView($, v => ({ ...v, lastAction: 'ℹ ' }))
+          <Button key="open-dashboard" label={trUi("미리보기 대시보드 열기(브라우저)")} onPress={async () => setView($, v => ({ ...v, lastAction: 'ℹ ' }))
             .then(() => openPreview($, null, null))
-            .then(text => setView($, v => ({ ...v, lastAction: `ℹ ${C.fit(text, 100)}` })))} />
-          {line(C.section(`사용자 결정 ${open.length}건`, W))}
-          {open.length === 0 && <Text {...dimP}>열린 결정이 없다</Text>}
+            .then(text => setView($, v => ({ ...v, lastAction: `ℹ ${P.fit(text, 100)}` })))} />
+          {line(P.section(trUi`사용자 결정 ${open.length}건`, W))}
+          {open.length === 0 && <Text {...dimP}>{trUi("열린 결정이 없다")}</Text>}
           {open.map(d => decisionCard(d))}
-          {reviewing.length > 0 && line(C.section(`의견 검토 중 ${reviewing.length}건 (manager가 반영해 다시 연다)`, W))}
+          {reviewing.length > 0 && line(P.section(trUi`의견 검토 중 ${reviewing.length}건 (manager가 반영해 다시 연다)`, W))}
           {reviewing.map(d => {
             const shown = view.expanded === `dec:${d.id}`
             return (
               <Box key={`rev-${d.id}`} flexDirection="column">
-                {wline([{ text: `✎ ${d.id} `, tone: 'info', bold: true }, { text: d.title }, { text: ` · 내 의견: ${d.comments?.[d.comments.length - 1]?.note ?? ''}`, tone: 'dim' }])}
-                <Button key={`rev-toggle-${d.id}`} label={shown ? '접기' : '선택지 보기·바로 선택'} onPress={() => setView($, v => ({ ...v, expanded: shown ? null : `dec:${d.id}` }))} />
+                {wline([{ text: `✎ ${d.id} `, tone: 'info', bold: true }, { text: d.title }, { text: trUi` · 내 의견: ${d.comments?.[d.comments.length - 1]?.note ?? ''}`, tone: 'dim' }])}
+                <Button key={`rev-toggle-${d.id}`} label={shown ? trUi('접기') : trUi('선택지 보기·바로 선택')} onPress={() => setView($, v => ({ ...v, expanded: shown ? null : `dec:${d.id}` }))} />
                 {shown && decisionCard(d)}
               </Box>
             )
           })}
-          {line(C.section(`미리보기 검토 ${waiting.length}건`, W))}
-          {waiting.length === 0 && <Text {...dimP}>검토를 기다리는 미리보기가 없다</Text>}
+          {line(P.section(trUi`미리보기 검토 ${waiting.length}건`, W))}
+          {waiting.length === 0 && <Text {...dimP}>{trUi("검토를 기다리는 미리보기가 없다")}</Text>}
           {waiting.map(t => {
             const v = t.preview.versions[t.preview.versions.length - 1]
             if (!v) return null
@@ -936,40 +954,40 @@ export const register: Register = (on, options) => {
             return (
               <Box key={`pv-${t.id}`} flexDirection="column" marginBottom={1}>
                 {line([{ text: `? ${t.id} `, tone: 'warn', bold: true }, { text: t.title }, { text: ` · v${v.n} ${v.sha256.slice(0, 10)} · ${v.summary ?? ''}`, tone: 'dim' }])}
-                {fb && line([{ text: `  이전 요청(v${fb.on}): ${fb.text}`, tone: 'dim' }])}
+                {fb && line([{ text: trUi`  이전 요청(v${fb.on}): ${fb.text}`, tone: 'dim' }])}
                 <Box columnGap={1}>
-                  <Button key={`open-${t.id}`} label={`열기 v${v.n}`} onPress={() => openPreview($, t.id, v.n).then(text => setView($, x => ({ ...x, lastAction: `ℹ ${C.fit(text, 100)}` })))} />
-                  {can && <Button key={`ok-${t.id}`} label={`승인 v${v.n}`} variant="primary" onPress={() => act($, { kind: 'approve', task: t.id, version: v.n })} />}
+                  <Button key={`open-${t.id}`} label={trUi`열기 v${v.n}`} onPress={() => openPreview($, t.id, v.n).then(text => setView($, x => ({ ...x, lastAction: `ℹ ${P.fit(text, 100)}` })))} />
+                  {can && <Button key={`ok-${t.id}`} label={trUi`승인 v${v.n}`} variant="primary" onPress={() => act($, { kind: 'approve', task: t.id, version: v.n })} />}
                 </Box>
                 {revisionInput(t.id, v.n)}
               </Box>
             )
           })}
-          {C.pendingAway(snap).length > 0 && (
+          {P.pendingAway(snap).length > 0 && (
             <Box columnGap={1} flexWrap="wrap">
-              {line(C.section(`☾ 자리 비운 동안 자동으로 정한 것 ${C.pendingAway(snap).length}건`, Math.max(10, W - 16)))}
-              {can && <Button key="keep-all" label="모두 이대로 둠" onPress={async () => { for (const x of C.pendingAway(snap)) await act($, { kind: 'awayReview', key: x.key, redo: false }) }} />}
+              {line(P.section(trUi`☾ 자리 비운 동안 자동으로 정한 것 ${P.pendingAway(snap).length}건`, Math.max(10, W - 16)))}
+              {can && <Button key="keep-all" label={trUi("모두 이대로 둠")} onPress={async () => { for (const x of P.pendingAway(snap)) await act($, { kind: 'awayReview', key: x.key, redo: false }) }} />}
             </Box>
           )}
-          {(view.showAllAway ? C.pendingAway(snap) : C.pendingAway(snap).slice(-C.AWAY_SHOWN)).map(x => {
+          {(view.showAllAway ? P.pendingAway(snap) : P.pendingAway(snap).slice(-P.AWAY_SHOWN)).map(x => {
             const open = view.expanded === `away:${x.key}`
-            const target = x.kind === 'preview' && x.version ? snap?.tasks.find(t => t.id === x.key && C.canReviseAutoPreview(t, x.version!)) : undefined
+            const target = x.kind === 'preview' && x.version ? snap?.tasks.find(t => t.id === x.key && P.canReviseAutoPreview(t, x.version!)) : undefined
             return (
               <Box key={`aw-${x.key}`} flexDirection="column" marginBottom={1}>
-                {lines(C.awayLines(snap, x, W, open))}
+                {lines(P.awayLines(snap, x, W, open))}
                 <Box columnGap={1} flexWrap="wrap">
-                  {can && <Button key={`keep-${x.key}`} label="이대로 둠" onPress={() => act($, { kind: 'awayReview', key: x.key, redo: false })} />}
-                  {can && x.kind === 'decision' && <Button key={`redo-${x.key}`} label="다시 정하기" onPress={() => act($, { kind: 'awayReview', key: x.key, redo: true })} />}
-                  {x.kind === 'decision' && <Button key={`more-${x.key}`} label={open ? '접기' : '자세히'} onPress={() => setView($, v => ({ ...v, expanded: open ? null : `away:${x.key}` }))} />}
-                  {can && target && <Button key={`revise-aw-${x.key}`} label="수정 요청" onPress={() => setView($, v => ({ ...v, expanded: open ? null : `away:${x.key}`, pendingRevise: null }))} />}
-                  {x.kind === 'preview' && x.version && <Button key={`open-aw-${x.key}`} label={`열기 v${x.version}`} onPress={() => openPreview($, x.key, x.version ?? null).then(say)} />}
+                  {can && <Button key={`keep-${x.key}`} label={trUi("이대로 둠")} onPress={() => act($, { kind: 'awayReview', key: x.key, redo: false })} />}
+                  {can && x.kind === 'decision' && <Button key={`redo-${x.key}`} label={trUi("다시 정하기")} onPress={() => act($, { kind: 'awayReview', key: x.key, redo: true })} />}
+                  {x.kind === 'decision' && <Button key={`more-${x.key}`} label={open ? trUi('접기') : trUi('자세히')} onPress={() => setView($, v => ({ ...v, expanded: open ? null : `away:${x.key}` }))} />}
+                  {can && target && <Button key={`revise-aw-${x.key}`} label={trUi("수정 요청")} onPress={() => setView($, v => ({ ...v, expanded: open ? null : `away:${x.key}`, pendingRevise: null }))} />}
+                  {x.kind === 'preview' && x.version && <Button key={`open-aw-${x.key}`} label={trUi`열기 v${x.version}`} onPress={() => openPreview($, x.key, x.version ?? null).then(say)} />}
                 </Box>
                 {open && target && x.version && revisionInput(x.key, x.version)}
               </Box>
             )
           })}
-          {C.pendingAway(snap).length > C.AWAY_SHOWN && (
-            <Button key="away-all" label={view.showAllAway ? '최근 것만 보기' : `모두 보기 (${C.pendingAway(snap).length}건)`} onPress={() => setView($, v => ({ ...v, showAllAway: !v.showAllAway }))} />
+          {P.pendingAway(snap).length > P.AWAY_SHOWN && (
+            <Button key="away-all" label={view.showAllAway ? trUi('최근 것만 보기') : trUi`모두 보기 (${P.pendingAway(snap).length}건)`} onPress={() => setView($, v => ({ ...v, showAllAway: !v.showAllAway }))} />
           )}
         </Box>
       )
@@ -977,12 +995,12 @@ export const register: Register = (on, options) => {
 
     const docBox = (d: DocView) => (
       <Box key={`docbox-${d.task}`} flexDirection="column" marginBottom={1}>
-        {line(C.section(`문서 · ${d.path}`, W))}
+        {line(P.section(trUi`문서 · ${d.path}`, W))}
         {d.error
           ? <Text {...toneP('err')} wrap="wrap">{d.error}</Text>
           : d.lines.map((t, i) => <Text key={`doc-l-${i}`} {...(t.startsWith('#') ? { ...toneP('accent'), bold: true } : plainP)} wrap="wrap">{t || ' '}</Text>)}
-        {!d.error && (d.more ?? 0) > 0 && <Text {...dimP}>{`… 아래 ${d.more}줄은 파일에서 본다`}</Text>}
-        <Button key="doc-close" label="문서 닫기" onPress={() => update($, docA, () => null)} />
+        {!d.error && (d.more ?? 0) > 0 && <Text {...dimP}>{trUi`… 아래 ${d.more}줄은 파일에서 본다`}</Text>}
+        <Button key="doc-close" label={trUi("문서 닫기")} onPress={() => update($, docA, () => null)} />
       </Box>
     )
 
@@ -991,24 +1009,24 @@ export const register: Register = (on, options) => {
         <Box columnGap={1}>
           <Button
             key="task-mode"
-            label={view.taskMode === 'list' ? '보기: 목록' : '보기: 타임라인'}
+            label={view.taskMode === 'list' ? trUi('보기: 목록') : trUi('보기: 타임라인')}
             onPress={() => setView($, v => ({ ...v, taskMode: v.taskMode === 'list' ? 'timeline' : 'list' }))}
           />
           {view.taskMode === 'list' && (
             <Button
               key="filter"
-              label={`필터: ${C.FILTER_LABEL[view.filter]}`}
-              onPress={() => setView($, v => ({ ...v, filter: C.FILTERS[(C.FILTERS.indexOf(v.filter) + 1) % C.FILTERS.length] ?? 'all' }))}
+              label={trUi`필터: ${P.FILTER_LABEL[view.filter]}`}
+              onPress={() => setView($, v => ({ ...v, filter: P.FILTERS[(P.FILTERS.indexOf(v.filter) + 1) % P.FILTERS.length] ?? 'all' }))}
             />
           )}
           {view.taskMode === 'list' && view.filter === 'all' && snap.tasks.some(t => t.state === 'COMPLETED' || t.state === 'CANCELLED') && (
-            <Button key="toggle-done-tasks" label={view.showDoneTasks ? '완료 접기' : '완료 펼치기'} onPress={() => setView($, v => ({ ...v, showDoneTasks: !v.showDoneTasks }))} />
+            <Button key="toggle-done-tasks" label={view.showDoneTasks ? trUi('완료 접기') : trUi('완료 펼치기')} onPress={() => setView($, v => ({ ...v, showDoneTasks: !v.showDoneTasks }))} />
           )}
-          <Text {...dimP}>{view.taskMode === 'list' ? '줄을 누르면 담당 경로·완료 기준을 펼친다' : '기록된 시작·끝 시각으로 그린다'}</Text>
+          <Text {...dimP}>{view.taskMode === 'list' ? trUi('줄을 누르면 담당 경로·완료 기준을 펼친다') : trUi('기록된 시작·끝 시각으로 그린다')}</Text>
         </Box>
         {view.taskMode === 'timeline'
-          ? lines(C.timelineLines(snap, now, W))
-          : C.queueLines(snap, view.filter, view.expanded, W, view.showDoneTasks, tok, runs).map((r, i) =>
+          ? lines(P.timelineLines(snap, now, W))
+          : P.queueLines(snap, view.filter, view.expanded, W, view.showDoneTasks, tok, runs).map((r, i) =>
               r.id ? (
                 <Box key={`qr-${r.id}`} flexDirection="column">
                   <Button key={`q-${r.id}`} plain onPress={() => setView($, v => ({ ...v, expanded: v.expanded === r.id ? null : (r.id ?? null) }))}>
@@ -1016,12 +1034,12 @@ export const register: Register = (on, options) => {
                   </Button>
                   {can && view.expanded === r.id && (() => {
                     const t = snap.tasks.find(x => x.id === r.id)
-                    return t && C.canReprioritize(t) ? (
+                    return t && P.canReprioritize(t) ? (
                       <Box columnGap={1}>
-                        <Text {...plainP}>{`   우선순위 p${t.priority}`}</Text>
+                        <Text {...plainP}>{trUi`   우선순위 p${t.priority}`}</Text>
                         <Button key={`pri-up-${t.id}`} label="▲" plain onPress={() => act($, { kind: 'priority', task: t.id, n: t.priority + 1 })} />
                         <Button key={`pri-down-${t.id}`} label="▼" plain onPress={() => act($, { kind: 'priority', task: t.id, n: t.priority - 1 })} />
-                        <Text {...dimP}>높을수록 먼저 배정</Text>
+                        <Text {...dimP}>{trUi("높을수록 먼저 배정")}</Text>
                       </Box>
                     ) : null
                   })()}
@@ -1031,8 +1049,8 @@ export const register: Register = (on, options) => {
                     return note ? (
                       <Box columnGap={1}>
                         <Text {...plainP}>{'   '}</Text>
-                        <Button key={`doc-${r.id}`} label={doc?.task === r.id ? '문서 다시 읽기' : '설계·조사 문서 보기'} onPress={() => openDoc($, r.id ?? '', note)} />
-                        <Text {...dimP}>Pane 안에서 읽기만 한다</Text>
+                        <Button key={`doc-${r.id}`} label={doc?.task === r.id ? trUi('문서 다시 읽기') : trUi('설계·조사 문서 보기')} onPress={() => openDoc($, r.id ?? '', note)} />
+                        <Text {...dimP}>{trUi("Pane 안에서 읽기만 한다")}</Text>
                       </Box>
                     ) : null
                   })()}
@@ -1040,8 +1058,8 @@ export const register: Register = (on, options) => {
                   {can && view.expanded === r.id && snap.tasks.find(t => t.id === r.id)?.state === 'BLOCKED' && (
                     <Box columnGap={1}>
                       <Text {...plainP}>{'   '}</Text>
-                      <Button key={`unblock-${r.id}`} label="보류 해제" onPress={() => act($, { kind: 'unblock', task: r.id ?? '' })} />
-                      <Text {...dimP}>원인이 풀렸을 때만 누른다. manager가 다시 배정한다</Text>
+                      <Button key={`unblock-${r.id}`} label={trUi("보류 해제")} onPress={() => act($, { kind: 'unblock', task: r.id ?? '' })} />
+                      <Text {...dimP}>{trUi("원인이 풀렸을 때만 누른다. manager가 다시 배정한다")}</Text>
                     </Box>
                   )}
                 </Box>
@@ -1049,14 +1067,14 @@ export const register: Register = (on, options) => {
                 <Box key={`ql-${i}`}>{line(r.line)}</Box>
               ),
             )}
-        {snap.backlog.length > 0 && line(C.fitLine(C.backlogPointer(snap), W))}
+        {snap.backlog.length > 0 && line(P.fitLine(P.backlogPointer(snap), W))}
       </Box>
     )
 
     const modelsTab = () => {
       const root = meta.root
       const policy = modelPolicy
-      if (!root || !policy) return <Text {...toneP('warn')} wrap="wrap">모델 설정을 읽을 수 없다. {modelRead.error || '프로젝트 루트를 확인한다'} · /asterbraid refresh</Text>
+      if (!root || !policy) return <Text {...toneP('warn')} wrap="wrap">{trUi("모델 설정을 읽을 수 없다. ")}{modelRead.error || trUi('프로젝트 루트를 확인한다')} · /asterbraid refresh</Text>
       const edit = modelEdit.root === root ? modelEdit : EMPTY_MODEL_EDIT
       const selected = edit.draft ? M.policyFor(edit.draft) : policy
       const dirty = !!edit.draft && !M.sameModels(selected.models, policy.models)
@@ -1064,14 +1082,14 @@ export const register: Register = (on, options) => {
       const valid = M.validModels(selected.models)
       return (
         <Box flexDirection="column">
-          {line(C.section('서브에이전트 모델', W))}
-          <Text {...plainP}>현재 파일: {policy.preset === 'custom' ? '사용자 지정' : M.LABELS[policy.preset]}</Text>
-          <Text {...toneP(dirty ? 'warn' : 'dim')} wrap="wrap">선택: {selected.preset === 'custom' ? '사용자 지정' : M.LABELS[selected.preset]}{dirty ? ' · 미적용' : ' · 파일과 일치'}</Text>
+          {line(P.section(trUi('서브에이전트 모델'), W))}
+          <Text {...plainP}>{trUi("현재 파일: ")}{policy.preset === 'custom' ? trUi('사용자 지정') : trUi(M.LABELS[policy.preset])}</Text>
+          <Text {...toneP(dirty ? 'warn' : 'dim')} wrap="wrap">{trUi("선택: ")}{selected.preset === 'custom' ? trUi('사용자 지정') : trUi(M.LABELS[selected.preset])}{dirty ? trUi(' · 미적용') : trUi(' · 파일과 일치')}</Text>
           {edit.message && <Text {...toneP(edit.phase === 'error' ? 'err' : edit.phase === 'saved' ? 'ok' : 'info')} wrap="wrap">{edit.message}</Text>}
-          {!valid && <Text {...toneP('warn')} wrap="wrap">지원하지 않는 역할 또는 모델 설정이다.</Text>}
-          {valid && selected.models.implementer === selected.models.verifier && <Text {...toneP('warn')} wrap="wrap">Implementer와 Verifier가 같은 모델이다. 검증 다양성이 낮아질 수 있지만 적용할 수 있다.</Text>}
+          {!valid && <Text {...toneP('warn')} wrap="wrap">{trUi("지원하지 않는 역할 또는 모델 설정이다.")}</Text>}
+          {valid && selected.models.implementer === selected.models.verifier && <Text {...toneP('warn')} wrap="wrap">{trUi("Implementer와 Verifier가 같은 모델이다. 검증 다양성이 낮아질 수 있지만 적용할 수 있다.")}</Text>}
           {can && !saving && <Box flexWrap="wrap" columnGap={1}>
-            {M.PRESETS.map(p => <Button key={`model-preset-${p}`} label={M.LABELS[p]}
+            {M.PRESETS.map(p => <Button key={`model-preset-${p}`} label={trUi(M.LABELS[p])}
               variant={selected.preset === p ? 'primary' : undefined}
               onPress={() => editModels($, root, policy.models, () => M.preset(p).models)} />)}
           </Box>}
@@ -1082,56 +1100,56 @@ export const register: Register = (on, options) => {
                     options={M.MODELS.map(m => ({ value: m, label: m }))}
                     onSelect={m => { if (M.isModel(m)) void editModels($, root, policy.models, draft => ({ ...draft, [role]: m })) }} />
                 : <Text {...plainP}>{role}: {selected.models[role]}</Text>}
-              {selected.models[role] !== policy.models[role] && <Text {...dimP}>  파일: {policy.models[role]} → 선택: {selected.models[role]}</Text>}
+              {selected.models[role] !== policy.models[role] && <Text {...dimP}>{trUi("  파일: ")}{policy.models[role]}{trUi(" → 선택: ")}{selected.models[role]}</Text>}
             </Box>
           ))}
           {can && !saving && <Box flexWrap="wrap" columnGap={1}>
-            {dirty && valid && <Button key="model-apply" label="모델 설정 적용" variant="primary" onPress={() => saveModels($, root)} />}
-            {edit.draft && <Button key="model-discard" label="선택 취소 · 파일 다시 읽기" onPress={() => discardModels($, root)} />}
+            {dirty && valid && <Button key="model-apply" label={trUi("모델 설정 적용")} variant="primary" onPress={() => saveModels($, root)} />}
+            {edit.draft && <Button key="model-discard" label={trUi("선택 취소 · 파일 다시 읽기")} onPress={() => discardModels($, root)} />}
           </Box>}
-          <Text {...dimP} wrap="wrap">프리셋·개별 선택은 미리보기다. 적용 시 MD 파일을 수정하고 재확인한다. Git 변경으로 남으므로 통합 전 사용자가 커밋한다. 기존 실행은 그대로다.</Text>
-          <Text {...dimP} wrap="wrap">Manager는 메인 세션의 /model로 변경한다. OmniRoute의 실제 모델은 여기서 확인할 수 없다.</Text>
-          {!can && <Text {...dimP}>읽기 전용 설정</Text>}
-          {line(C.section('실행 모델 (Claude Code 보고)', W))}
+          <Text {...dimP} wrap="wrap">{trUi("프리셋·개별 선택은 미리보기다. 적용 시 MD 파일을 수정하고 재확인한다. Git 변경으로 남으므로 통합 전 사용자가 커밋한다. 기존 실행은 그대로다.")}</Text>
+          <Text {...dimP} wrap="wrap">{trUi("Manager는 메인 세션의 /model로 변경한다. OmniRoute의 실제 모델은 여기서 확인할 수 없다.")}</Text>
+          {!can && <Text {...dimP}>{trUi("읽기 전용 설정")}</Text>}
+          {line(P.section(trUi('실행 모델 (Claude Code 보고)'), W))}
           {runs.filter(r => r.status === 'running' || r.status === 'idle').map(r =>
-            <Text key={`model-run-${r.agentId}`} {...plainP} wrap="wrap">{r.role}: 요청 {r.requestedModel ?? '미확인'} / 실행 {r.model ?? '미확인'}</Text>)}
+            <Text key={`model-run-${r.agentId}`} {...plainP} wrap="wrap">{r.role}:{trUi(" 요청 ")}{r.requestedModel ?? trUi('미확인')}{trUi(" / 실행 ")}{r.model ?? trUi('미확인')}</Text>)}
         </Box>
       )
     }
 
     const errors = () => (
       <Box flexDirection="column">
-        <Button key="errors-only" label={view.errorsOnly ? '전체 보기' : '오류·경고만'} onPress={() => setView($, v => ({ ...v, errorsOnly: !v.errorsOnly }))} />
-        {lines(C.activityLines(snap, activity, view.errorsOnly, now, W))}
+        <Button key="errors-only" label={view.errorsOnly ? trUi('전체 보기') : trUi('오류·경고만')} onPress={() => setView($, v => ({ ...v, errorsOnly: !v.errorsOnly }))} />
+        {lines(P.activityLines(snap, activity, view.errorsOnly, now, W))}
       </Box>
     )
 
     const body = (tab: Tab, width: number) => {
       switch (tab) {
         case 'overview':
-          return lines(C.overviewLines(snap, runs, now, width))
+          return lines(P.overviewLines(snap, runs, now, width))
         case 'tasks':
           return tasksTab()
         case 'agents':
           return (
             <Box flexDirection="column">
               {runs.some(r => r.status !== 'running') && (
-                <Button key="toggle-done" label={view.showDone ? '대기·끝남 접기' : `대기·끝남 펼치기 (${runs.filter(r => r.status !== 'running').length})`}
+                <Button key="toggle-done" label={view.showDone ? trUi('대기·끝남 접기') : trUi`대기·끝남 펼치기 (${runs.filter(r => r.status !== 'running').length})`}
                   onPress={() => setView($, v => ({ ...v, showDone: !v.showDone }))} />
               )}
-              {lines(C.agentLines(snap, runs, now, view.expanded, view.showDone, width).map(l => C.fitLine(l, width)))}
+              {lines(P.agentLines(snap, runs, now, view.expanded, view.showDone, width).map(l => P.fitLine(l, width)))}
             </Box>
           )
         case 'decisions':
           return decisions()
         case 'git':
-          return lines([...C.gitLines(snap, width, now), ...C.metricLines(snap, runs, usage, width)])
+          return lines([...P.gitLines(snap, width, now), ...P.metricLines(snap, runs, usage, width)])
         case 'activity':
           return errors()
         case 'commands':
           return commands()
         case 'backlog':
-          return lines(C.backlogLines(snap, width))
+          return lines(P.backlogLines(snap, width))
         case 'models':
           return modelsTab()
       }
@@ -1140,12 +1158,12 @@ export const register: Register = (on, options) => {
     const currentDecisionMode: DecisionMode = isDecisionMode(snap.decision_policy)
       ? snap.decision_policy
       : (snap.away ? 'away' : 'direct')
-    const baseHeader = C.headerLines(snap, meta, runs, now, warns, W, curRate * 1000, usage)
+    const baseHeader = P.headerLines(snap, meta, runs, now, warns, W, curRate * 1000, usage)
     const headerLines = currentDecisionMode === 'all' && !snap.away
       ? [
           ...baseHeader.slice(0, -1),
-          C.fitLine([{ text: '✦ 결정 전부 위임 중 (안전 게이트 유지)', tone: 'info', bold: true }, { text: '  → 7 명령 탭', tone: 'dim' }], W),
-          baseHeader[baseHeader.length - 1] ?? C.rule(W),
+          P.fitLine([{ text: trUi('✦ 결정 전부 위임 중 (안전 게이트 유지)'), tone: 'info', bold: true }, { text: trUi('  → 7 명령 탭'), tone: 'dim' }], W),
+          baseHeader[baseHeader.length - 1] ?? P.rule(W),
         ]
       : baseHeader
     const header = lines(headerLines)
@@ -1162,8 +1180,8 @@ export const register: Register = (on, options) => {
           <Box columnGap={2}>
             <Box flexDirection="column" width={left}>{body(view.tab, left)}</Box>
             <Box flexDirection="column" width={right}>
-              {line(C.section('에이전트', right))}
-              {lines(C.agentLines(snap, runs, now, null, false, right, 14).map(l => C.fitLine(l, right)))}
+              {line(P.section(trUi('에이전트'), right))}
+              {lines(P.agentLines(snap, runs, now, null, false, right, 14).map(l => P.fitLine(l, right)))}
             </Box>
           </Box>
           {footer}

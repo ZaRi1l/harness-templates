@@ -189,6 +189,12 @@ def fold_hooks(groups: list) -> int:
     return removed
 
 
+def template_language() -> str:
+    """Identify the prompt edition even when the template folder has been renamed."""
+    heading = (TEMPLATE / ".claude/asterbraid.md").read_text(encoding="utf-8").splitlines()[0]
+    return "en" if heading == "# AsterBraid harness rules" else "ko"
+
+
 def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
     """(할 일 목록, 새 lock). 할 일: (종류, 경로, 설명). 종류: copy·remove·write·keep.
     replace: 내용이 다른 하네스 파일도 템플릿 것으로 바꾼다(바꾸기 전 원본은 백업에 남는다). 프로젝트 설정은 대상이 아니다."""
@@ -198,6 +204,9 @@ def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
         raise Refused("이미 설치돼 있다. 새 버전 반영은 update를 쓴다")
     if mode == "update" and not lock:
         raise Refused("설치 기록이 없다. 먼저 install을 쓴다")
+    language = template_language()
+    if lock and lock.get("language", "ko") != language:
+        raise Refused("설치된 언어와 템플릿 언어가 다르다 / Prompt edition mismatch; use the originally installed edition")
     old = (lock or {}).get("files", {})
     acts, files = [], {}
     for rel, src in harness_files().items():
@@ -275,9 +284,9 @@ def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
         if IMPORT not in {l.strip() for l in text.splitlines()}:
             sep = "" if text.endswith("\n") else "\n"
             acts.append(("write", "CLAUDE.md", f"끝에 `{IMPORT}` 한 줄(기존 내용은 그대로)",
-                         text + sep + "\n<!-- AsterBraid 하네스 규칙 -->\n" + IMPORT + "\n"))
+                         text + sep + ("\n<!-- AsterBraid harness rules -->\n" if language == "en" else "\n<!-- AsterBraid 하네스 규칙 -->\n") + IMPORT + "\n"))
     rev = subprocess.run(["git", "-C", str(TEMPLATE), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
-    return acts, {"template": rev.stdout.strip() or None, "files": files}
+    return acts, {"template": rev.stdout.strip() or None, "language": language, "files": files}
 
 
 def apply(target: Path, acts: list, lock: dict) -> None:

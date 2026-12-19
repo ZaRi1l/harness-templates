@@ -26,12 +26,16 @@ jobs:
 
   mod:
     # asterbraid의 Mod. Mods API는 early access라 검증한 Claude Code 버전을 고정한다.
+    strategy:
+      fail-fast: false
+      matrix:
+        template: [asterbraid, asterbraid-en]
     runs-on: ubuntu-22.04
     env:
       CLAUDE_CODE_VERSION: 2.1.331
       DISABLE_AUTOUPDATER: 1
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 1
-      MOD: asterbraid/.claude/skills/asterbraid-dashboard
+      MOD: ${{ matrix.template }}/.claude/skills/asterbraid-dashboard
     steps:
       - uses: actions/checkout@v7
         with:

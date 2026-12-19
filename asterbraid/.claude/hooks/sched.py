@@ -730,7 +730,9 @@ def backlog_stale(root: Path, st: dict) -> list:
     """Silo: 밤새 15건을 통합했는데 INDEX `남은 일` 표는 그대로였고 관제 화면 8번 탭도 낡았다."""
     index = root / "docs" / "asterbraid" / "INDEX.md"
     try:
-        if "## 남은 일" not in index.read_text(encoding="utf-8"):
+        heading = next((line for line in index.read_text(encoding="utf-8").splitlines()
+                        if is_backlog_heading(line)), None)
+        if heading is None:
             return []
         since = datetime.fromtimestamp(index.stat().st_mtime).astimezone()
     except OSError:
@@ -740,6 +742,11 @@ def backlog_stale(root: Path, st: dict) -> list:
         for h in t["history"])]
     if len(merged) < BACKLOG_STALE_AFTER:
         return []
+    if "남은 일" not in heading:
+        return [{"id": "INDEX", "state": "BACKLOG",
+                 "why": f"{len(merged)} tasks merged since the Remaining Work table was updated "
+                        f"({', '.join(sorted(merged)[:6])}): update the `Remaining Work` table in "
+                        "docs/asterbraid/INDEX.md and run `sched snapshot`"}]
     return [{"id": "INDEX", "state": "BACKLOG",
              "why": f"남은 일 표를 고친 뒤 통합 {len(merged)}건({', '.join(sorted(merged)[:6])}): "
                     "docs/asterbraid/INDEX.md `남은 일` 표를 지금 상태로 고치고 `sched snapshot`"}]

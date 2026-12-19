@@ -119,6 +119,21 @@ class TestSnapshot(ModsCase):
             {"item": "e2e 임시 폴더 분리", "kind": "후속 작업 후보", "source": "reports/a.md §8"}])
 
 
+class TestEnglishSnapshot(ModsCase):
+    template = "asterbraid-en"
+
+    def test_english_index_read(self):
+        self.add("EN")
+        self.repo.write("docs/asterbraid/INDEX.md",
+                        "# Documents\n\n## Remaining Work\n\n"
+                        "| Item | Kind | Source |\n|---|---|---|\n"
+                        "| Apply to main | User action | reports/a.md |\n"
+                        "## Documents\n| Other | Kind | Source |\n|---|---|---|\n"
+                        "| Ignore | Other | x |\n")
+        self.assertEqual(self.snapshot()["backlog"], [
+            {"item": "Apply to main", "kind": "User action", "source": "reports/a.md"}])
+
+
 class TestAgentMarker(ModsCase):
     def test_start_returns_marker_and_counts_attempts(self):
         self.add("A")
@@ -1645,9 +1660,15 @@ class TestSiloOvernight(ModsCase):
         self.assertIn("남은 일", why)
         self.assertIn("3건", why)
         self.assertIn("남은 일", self.ok("status"))
+        index.write_text(index.read_text(encoding="utf-8").replace("## 남은 일", "## Remaining Work"), encoding="utf-8")
+        os.utime(index, (old, old))
+        en_why = " ".join(a["why"] for a in self.ok("next", "--pool", "implement")["attention"])
+        self.assertIn("Remaining Work", en_why)
+        self.assertIn("3 tasks", en_why)
         index.write_text(index.read_text(encoding="utf-8") + "| 새 일 | 후속 | x |\n", encoding="utf-8")
         why = " ".join(a["why"] for a in self.ok("next", "--pool", "implement")["attention"])
         self.assertNotIn("남은 일", why)
+        self.assertNotIn("Remaining Work", why)
 
     def test_delegation_turns_ask_rules_into_local_deny(self):
         """위임 중 권한 창(ask)은 세션 전체를 멈춘다. 그동안은 같은 규칙을 개인 설정의 deny로 두어 거부만 하게 한다."""
