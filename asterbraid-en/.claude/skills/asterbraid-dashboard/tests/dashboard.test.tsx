@@ -204,7 +204,7 @@ type Calls = { argv: string[][]; live: { snap: Snapshot | string; mtime: number 
 // 엔진은 realPath를 실행 중인 OS의 표기로 돌려준다(Windows면 D:\repo\...). 비교할 때는 / 로 맞춘다.
 const slash = (a: string[] | undefined) => a?.map(x => x.replace(/\\/g, '/').replace(/^[A-Za-z]:/, ''))
 
-const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boolean; sysname?: string; noPathExplorer?: boolean; teammateOnly?: boolean; noSnapshotYet?: boolean; modelWriteFails?: boolean; modelNoWrite?: boolean } = {}): Calls => {
+const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boolean; sysname?: string; noPathExplorer?: boolean; teammateOnly?: boolean; noSnapshotYet?: boolean; modelWriteFails?: boolean; modelNoWrite?: boolean; promptLanguage?: "en" | "ko" } = {}): Calls => {
   const calls: Calls = { argv: [], live: { snap, mtime: 1 }, clock: mock.clock(on), agents: [] }
   on('command.register', () => ({ value: { command: 'asterbraid' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -248,6 +248,7 @@ const engine = (on: On, snap: Snapshot | string = SNAP, opts: { gitFails?: boole
     return { value: { kind, size: 1, mtimeMs: calls.live.mtime, isLink: false, ...(e.resolve ? { realPath: e.path } : {}) } }
   })
   on('fs.read', (_, e) => {
+    if (e.path.endsWith('/.claude/asterbraid.md')) return { value: opts.promptLanguage === 'en' ? '# AsterBraid harness rules\n' : '# AsterBraid 하네스 규칙\n' }
     const role = M.ROLES.find(r => e.path.endsWith('/agents/' + M.fileName(r)))
     return { value: role ? `---\nname: ${role}\nmodel: ${agentPolicy.models[role]}\n---\nPrompt\n` : e.path.endsWith('.md') ? '# 설계\n계약 본문' : typeof calls.live.snap === 'string' ? calls.live.snap : JSON.stringify(calls.live.snap) }
   })
@@ -1350,4 +1351,78 @@ test('모델 열이 있어도 일반 Pane에서 대기 상태와 토큰을 온�
     expect(review).toContain('53k')
     expect(lines.some(l => l.includes('implementer') && l.includes('21k'))).toBe(true)
   }
+})
+
+test('English pane preserves full state, timeline and model labels at normal width', async () => {
+  const en = C.presentation('en')
+  const snap = { ...SNAP, tasks: [task({ id: 'MERGE', state: 'READY_TO_MERGE', title: '한국어 사용자 제목' }), task({ id: 'UI', state: 'AWAITING_APPROVAL' })],
+    metrics: { seconds_by_state: { READY_TO_MERGE: 200, IMPLEMENTING: 100 } } }
+  const joined = (ls: C.Line[]) => ls.map(l => l.map(s => s.text).join('')).join('\n')
+  const queue = joined(en.queueLines(snap, 'all', null, 90).map(r => r.line))
+  expect(queue).toMatch(/Merge queue +p0/)
+  expect(queue).toMatch(/Await approval +p0/)
+  expect(queue).toContain('한국어 사용자 제목')
+  const metrics = joined(en.metricLines(snap, [], { costUsd: null, contextPct: null }, 90))
+  expect(metrics).toContain('Merge queue')
+  expect(metrics).toContain('Implement')
+  const idle = run({ task: 'MERGE', pool: 'review', status: 'idle' })
+  for (const width of [40, 72, 90]) {
+    const lines = en.timelineLines(snap, Date.parse('2026-11-24T10:05:00+09:00'), width)
+    expect(lines.every(l => en.lineWidth(l) <= width)).toBe(true)
+    expect(joined(lines).replace(/\s+/g, ' ')).toContain('x blocked · waiting')
+  }
+  const agents = joined(en.agentLines(snap, [idle], 1000, null, false, 90))
+  expect(agents).toContain('[Unknown]')
+  expect(agents).toContain('(team waiting)')
+})
+
+test('English display also localizes results, without changing approval command or prompt edition', async ($, on) => {
+  const calls = engine(on, SNAP, { promptLanguage: 'ko' })
+  const messages: string[] = []
+  on('session.info', () => ({ value: { agentType: 'manager', state: { status: 'idle' } } as never }))
+  on('prompt.submit', (_, e) => { messages.push(e.text); return { text: e.text } })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-commands' })
+  await ui.select({ key: 'ui-language', value: 'en' })
+  await ui.press({ key: 'cmd-refresh' })
+  expect(await ui.find({ type: 'Text', text: /Snapshot regenerated and read/ })).toBeDefined()
+  expect((await command($, 'help')).text).toContain('Open control Pane')
+  const stale = C.presentation('en').schedArgs({ kind: 'approve', task: 'UI', version: 1 }, SNAP)
+  expect('error' in stale && (await command($, 'approve UI v1')).text === stale.error).toBe(true)
+  const r = await command($, 'approve UI v2')
+  expect(r.text).toContain('done')
+  expect(calls.argv.find(a => a.includes('approve'))?.slice(-8)).toEqual(['approve', 'UI', '--version', '2', '--sha', SHA2.slice(0, 16), '--by', 'tui'])
+  calls.live.snap = { ...SNAP, tasks: SNAP.tasks.map(t => t.id === 'UI' ? { ...t, state: 'READY', runnable: true, pool: 'implement', preview: { ...t.preview, approved: 2 } } : t) }
+  calls.live.mtime++
+  await calls.clock.advance(15_000)
+  expect(messages.length).toBe(1)
+  expect(messages[0]).toContain('AsterBraid 미리보기 승인: UI v2')
+  await ui.unmount()
+})
+
+test('English prompt edition notifies in English even with default Korean Pane', async ($, on) => {
+  const calls = engine(on, SNAP, { promptLanguage: 'en' })
+  const messages: string[] = []
+  on('session.info', () => ({ value: { agentType: 'manager', state: { status: 'idle' } } as never }))
+  on('prompt.submit', (_, e) => { messages.push(e.text); return { text: e.text } })
+  await start($)
+  await command($, 'approve UI v2')
+  calls.live.snap = { ...SNAP, tasks: SNAP.tasks.map(t => t.id === 'UI' ? { ...t, state: 'READY', runnable: true, pool: 'implement', preview: { ...t.preview, approved: 2 } } : t) }
+  calls.live.mtime++
+  await calls.clock.advance(15_000)
+  expect(messages.length).toBe(1)
+  expect(messages[0]).toContain('AsterBraid preview approved: UI v2')
+})
+
+test('Language selector works before a valid snapshot exists', async ($, on) => {
+  const calls = engine(on, '{invalid json')
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const before = calls.argv.length
+  await ui.select({ key: 'ui-language', value: 'en' })
+  expect((await ui.find({ key: 'ui-language' }))?.props.value).toBe('en')
+  expect(await ui.find({ type: 'Text', text: /Snapshot JSON is corrupted/ })).toBeDefined()
+  expect(calls.argv.length).toBe(before)
+  await ui.unmount()
 })

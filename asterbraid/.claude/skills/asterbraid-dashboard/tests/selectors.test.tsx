@@ -177,3 +177,12 @@ test('Localized presentation keeps command IDs and user-authored content intact'
   expect(en.backlogLines(snap, 90).flat().map(s => s.text).join(' ')).toContain('사용자 작성 원문')
   expect(en.backlogLines(snap, 90).flat().map(s => s.text).join(' ')).toContain('User action')
 })
+
+test('Backlog keeps authored Korean kind distinct from an empty kind', async () => {
+  const en = C.presentation('en')
+  const snap = { ...SNAP, backlog: [{ item: 'one', kind: '기타', source: '' }, { item: 'two', kind: '', source: '' }] }
+  const text = en.backlogLines(snap, 90).flat().map(s => s.text).join(' ')
+  expect(text).toContain('기타')
+  expect(text).toContain('Other')
+  expect(C.backlogLines(snap, 90).flat().map(s => s.text).join(' ')).toContain('기타 2건')
+})

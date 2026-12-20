@@ -61,6 +61,11 @@ let rateSec: number | null = null // Pane에서 고른 갱신 간격(초). 리�
 const RATE_KEY = 'refreshSeconds'
 const LANGUAGE_KEY = 'uiLanguage'
 const languageOf = async ($: EngineInterface): Promise<Language> => asLanguage(await $.store.get(LANGUAGE_KEY).catch(() => null)) ?? cfg.uiLanguage
+const promptLanguageOf = async ($: EngineInterface, root: string | null): Promise<Language> => {
+  if (!root) return 'ko'
+  const text = await $.fs.read(`${root}/.claude/asterbraid.md`).catch(() => '')
+  return text.split(/\r?\n/, 1)[0]?.trim() === '# AsterBraid harness rules' ? 'en' : 'ko'
+}
 const refreshMs = () => (rateSec ?? cfg.refreshMs / 1000) * 1000
 const pendingTools = new Map<string, C.ToolBatch>() // 도구 호출마다 상태를 쓰지 않고 틱마다 모아 쓴다
 const warned = new Set<string>() // 이미 알린 경고. 사라지면 지워 다시 생기면 또 알린다
@@ -108,18 +113,19 @@ async function commonDirFromFiles($: EngineInterface, start: string): Promise<st
 
 /** 저장소의 공통 git 폴더를 찾는다. sched.py의 main_root()와 같은 규칙이다. git 실행이 안 되면 파일로 찾는다. */
 async function discover($: EngineInterface, cwd?: string) {
+  const trUi = translator(await languageOf($))
   const at = cwd ?? (await $.session.cwd().catch(() => '.'))
   let why = ''
   const r = await $.process
     .run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: at, timeoutMs: 10_000 })
     .catch(err => {
-      why = `git 실행 실패: ${err instanceof Error ? err.message : String(err)}`
+      why = trUi`git 실행 실패: ${err instanceof Error ? err.message : String(err)}`
       return null
     })
-  if (r && r.exitCode !== 0) why = `git rev-parse 실패: ${C.fit(r.stderr.trim(), 120)}`
+  if (r && r.exitCode !== 0) why = trUi`git rev-parse 실패: ${C.fit(r.stderr.trim(), 120)}`
   const common = (r && r.exitCode === 0 ? r.stdout.trim() : '') || (await commonDirFromFiles($, at)) || ''
   if (!common) {
-    const error = `git 저장소를 찾지 못했다(${at}). ${why || '.git이 없다'}. 저장소 루트에서 세션을 연다`
+    const error = trUi`git 저장소를 찾지 못했다(${at}). ${why || trUi(".git이 없다")}. 저장소 루트에서 세션을 연다`
     await update($, metaA, m => ({ ...C.EMPTY_META, ...m, root: null, stateDir: null, error }))
     return
   }
@@ -145,12 +151,16 @@ async function poll($: EngineInterface, force = false) {
     ])
     const had = (await read($, snapA)) !== null
     if (!st) {
-      await update($, metaA, x => ({ ...x, readAtMs: now, error: '아직 시작 전이다. manager가 시작 준비를 하면 자동으로 보인다(바로 보려면 /asterbraid refresh)', stale: had }))
+      const trUi = translator(await languageOf($))
+      await update($, metaA, x => ({ ...x, readAtMs: now, error: trUi("아직 시작 전이다. manager가 시작 준비를 하면 자동으로 보인다(바로 보려면 /asterbraid refresh)"), stale: had }))
       return
     }
     const errText = errSt && errSt.mtimeMs >= st.mtimeMs ? await $.fs.read(`${m.stateDir}/dashboard.error.json`).catch(() => '') : ''
     if (!force && st.mtimeMs === m.mtimeMs && !errText) return
-    const parsed = C.parseSnapshot(await $.fs.read(file))
+    const language = await languageOf($)
+    const trUi = translator(language)
+    const P = C.presentation(language)
+    const parsed = P.parseSnapshot(await $.fs.read(file))
     if ('error' in parsed) {
       if (m.error !== parsed.error) log('error', 'mod', null, parsed.error, now)
       await update($, metaA, x => ({ ...x, readAtMs: now, mtimeMs: st.mtimeMs, error: parsed.error, stale: had }))
@@ -158,16 +168,17 @@ async function poll($: EngineInterface, force = false) {
     }
     const before = await read($, snapA)
     await update($, snapA, () => parsed.snap)
-    const staleErr = errText ? `스냅샷 갱신 실패: ${C.fit(errText, 120)}` : null
+    const staleErr = errText ? trUi`스냅샷 갱신 실패: ${C.fit(errText, 120)}` : null
     await update($, metaA, x => ({ ...x, readAtMs: now, mtimeMs: st.mtimeMs, error: staleErr, stale: staleErr !== null }))
-    for (const c of C.changes(before, parsed.snap)) {
+    for (const c of P.changes(before, parsed.snap)) {
       log('warn', 'mod', null, c, now)
       if (cfg.notify) $.ui.toast(`AsterBraid: ${c}`)
     }
     await showStatus($)
   } catch (err) {
     const now = await $.clock.now()
-    const text = `스냅샷 읽기 실패: ${err instanceof Error ? err.message : String(err)}`
+    const trUi = translator(await languageOf($))
+    const text = trUi`스냅샷 읽기 실패: ${err instanceof Error ? err.message : String(err)}`
     log('error', 'mod', null, text, now)
     await update($, metaA, x => ({ ...x, readAtMs: now, error: text, stale: true }))
   } finally {
@@ -185,17 +196,23 @@ async function showStatus($: EngineInterface) {
 /** 새로 생긴 경고만 알린다. tellManager를 켰을 때만 manager가 읽는 메모로 덧붙인다(기본은 화면·토스트만). */
 async function checkAnomalies($: EngineInterface) {
   const [snap, runs, now] = await Promise.all([read($, snapA), read($, runsA), $.clock.now()])
-  const warns = C.anomalies(snap, runs, now, cfg.stallMs)
+  const language = await languageOf($)
+  const trUi = translator(language)
+  const warns = C.presentation(language).anomalies(snap, runs, now, cfg.stallMs)
   const keys = new Set(warns.map(C.anomalyKey))
   for (const k of [...warned]) if (!keys.has(k)) warned.delete(k)
   const fresh = warns.filter(w => !warned.has(C.anomalyKey(w)))
   for (const w of fresh) {
     warned.add(C.anomalyKey(w))
-    log('warn', 'mod', w.task, `경고: ${w.text}`, now)
+    log('warn', 'mod', w.task, trUi`경고: ${w.text}`, now)
     if (cfg.notify) $.ui.toast(`AsterBraid ⚠ ${w.text}`)
   }
   if (fresh.length && cfg.tellManager) {
-    const text = `[asterbraid-dashboard 관측 경고] ${fresh.map(w => w.text).join(' / ')}. 원인을 확인하고 필요하면 sched recover·재배정·사용자 보고를 판단한다.`
+    const language = await promptLanguageOf($, (await read($, metaA)).root)
+    const trPrompt = translator(language)
+    const freshKeys = new Set(fresh.map(C.anomalyKey))
+    const messages = C.presentation(language).anomalies(snap, runs, now, cfg.stallMs).filter(w => freshKeys.has(C.anomalyKey(w)))
+    const text = trPrompt`[asterbraid-dashboard 관측 경고] ${messages.map(w => w.text).join(' / ')}. 원인을 확인하고 필요하면 sched recover·재배정·사용자 보고를 판단한다.`
     await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }).catch(() => undefined)
   }
 }
@@ -240,12 +257,13 @@ function ensureTimer($: EngineInterface) {
 }
 
 async function setRate($: EngineInterface, seconds: number) {
+  const trUi = translator(await languageOf($))
   rateSec = seconds
   await $.store.set(RATE_KEY, seconds)
   timer?.cancel()
   timer = null
   ensureTimer($)
-  return `화면 갱신 ${seconds}초`
+  return trUi`화면 갱신 ${seconds}초`
 }
 
 async function onTick($: EngineInterface) {
@@ -263,14 +281,15 @@ async function onTick($: EngineInterface) {
 
 /** 프로젝트 안의 sched.py만 argv로 실행한다. 사용자 입력은 인수 하나하나로만 들어간다. */
 async function runSched($: EngineInterface, args: string[], expectedRoot?: string): Promise<{ ok: boolean; text: string }> {
+  const trUi = translator(await languageOf($))
   const m = await read($, metaA)
-  if (!m.root || (expectedRoot && m.root !== expectedRoot)) return { ok: false, text: m.error ?? '프로젝트가 바뀌었거나 찾지 못했다' }
+  if (!m.root || (expectedRoot && m.root !== expectedRoot)) return { ok: false, text: m.error ?? trUi("프로젝트가 바뀌었거나 찾지 못했다") }
   const [script, root] = await Promise.all([
     $.fs.stat(`${m.root}/.claude/hooks/sched.py`, { resolve: true }).catch(() => null),
     $.fs.stat(m.root, { resolve: true }).catch(() => null),
   ])
   if (!script?.realPath || !root?.realPath || script.kind !== 'file' || !C.isInside(script.realPath, root.realPath, caseless())) {
-    return { ok: false, text: 'sched.py를 프로젝트 안(.claude/hooks/)에서 찾지 못했다' }
+    return { ok: false, text: trUi("sched.py를 프로젝트 안(.claude/hooks/)에서 찾지 못했다") }
   }
   const r = await $.process
     .run([...C.launcherArgv(cfg.launcher), script.realPath, ...args], { cwd: root.realPath, timeoutMs: 60_000 })
@@ -314,6 +333,7 @@ async function tryNotifyApprovals($: EngineInterface) {
     const meta = await read($, metaA)
     const parsed = refreshed.ok && meta.root === batch.root && meta.stateDir
       ? C.parseSnapshot(await $.fs.read(`${meta.stateDir}/dashboard.json`)) : null
+    const trPrompt = translator(await promptLanguageOf($, batch.root))
     const latest = await $.session.info()
     if (approvals !== batch || approvalTimer || batch.due !== rev) return
     if (latest.state?.status !== 'idle') return
@@ -323,7 +343,7 @@ async function tryNotifyApprovals($: EngineInterface) {
     if (!C.isInside(root, batch.root, caseless()) || !C.isInside(batch.root, root, caseless())) return
     const ready = parsed.snap.tasks.filter(t => t.pool === 'implement' && t.runnable
       && batch.tasks.has(t.id) && t.preview.approved === batch.tasks.get(t.id))
-    if (ready.length) await $.prompt.submit({ text: `AsterBraid 미리보기 승인: ${ready.map(t => `${t.id} v${t.preview.approved}`).join(', ')}. sched에서 다음 배정을 확인해 주세요.` })
+    if (ready.length) await $.prompt.submit({ text: trPrompt`AsterBraid 미리보기 승인: ${ready.map(t => `${t.id} v${t.preview.approved}`).join(', ')}. sched에서 다음 배정을 확인해 주세요.` })
   } catch {
     if (approvals === batch) clearApprovals()
   } finally {
@@ -343,36 +363,38 @@ async function tryNotifyApprovals($: EngineInterface) {
 
 /** 사용자가 고른 상태 변경 하나. 읽기 전용 설정이면 거부한다. */
 async function act($: EngineInterface, a: C.Action | { kind: 'decisionMode'; mode: DecisionMode }): Promise<string> {
-  if (!cfg.allowActions) return '읽기 전용 설정(allowActions=false)이다. manager에게 말하거나 CLI로 실행한다'
+  const trUi = translator(await languageOf($))
+  if (!cfg.allowActions) return trUi("읽기 전용 설정(allowActions=false)이다. manager에게 말하거나 CLI로 실행한다")
   const built = a.kind === 'decisionMode'
     ? { args: ['decision-policy', a.mode] }
-    : C.schedArgs(a, await read($, snapA))
+    : C.presentation(await languageOf($)).schedArgs(a, await read($, snapA))
   if ('error' in built) return built.error
   const key = built.args.join('\u0000')
-  if (inflight.has(key)) return '같은 요청을 처리하는 중이다'
+  if (inflight.has(key)) return trUi("같은 요청을 처리하는 중이다")
   inflight.add(key)
   const root = a.kind === 'approve' ? (await read($, metaA)).root : null
   const r = await runSched($, built.args).finally(() => inflight.delete(key))
   const now = await $.clock.now()
   if (r.ok && root && a.kind === 'approve' && a.version !== null) recordApproval($, root, a.task, a.version, now)
   const label = `sched ${built.args.slice(0, 3).join(' ')}`
-  log(r.ok ? 'info' : 'error', 'mod', 'task' in a ? a.task : null, `${label}: ${r.ok ? '완료' : C.fit(r.text, 120)}`, now)
+  log(r.ok ? 'info' : 'error', 'mod', 'task' in a ? a.task : null, `${label}: ${r.ok ? trUi("완료") : C.fit(r.text, 120)}`, now)
   await update($, viewA, v => ({
     ...normalizeView(v),
     ...(a.kind === 'decisionMode' && r.ok ? { pendingDecisionMode: null } : {}),
     lastAction: `${r.ok ? '✓' : '✗'} ${label}${r.ok ? '' : `: ${C.fit(r.text, 80)}`}`,
   }))
   await flush($)
-  return r.ok ? `${label} 완료` : `${label} 거부: ${r.text}`
+  return r.ok ? trUi`${label} 완료` : trUi`${label} 거부: ${r.text}`
 }
 
 async function openPreview($: EngineInterface, task: string | null, version: number | null): Promise<string> {
+  const trUi = translator(await languageOf($))
   if (!task) {
     const r = await runSched($, ['dashboard']) // 읽기 전용 HTML을 새로 만든다. 작업 상태는 바꾸지 않는다
-    if (!r.ok) return `대시보드를 만들지 못했다: ${r.text}`
+    if (!r.ok) return trUi`대시보드를 만들지 못했다: ${r.text}`
   }
   const m = await read($, metaA)
-  const target = C.previewTarget(await read($, snapA), task, version)
+  const target = C.presentation(await languageOf($)).previewTarget(await read($, snapA), task, version)
   if ('error' in target) return target.error
   return openManagedHtml($, target.file, `${m.stateDir}/previews`, target.label)
 }
@@ -385,51 +407,54 @@ const comparisonHref = (d: Decision): string | undefined => {
 }
 
 async function openComparison($: EngineInterface, id: string) {
+  const trUi = translator(await languageOf($))
   const m = await read($, metaA)
   const d = (await read($, snapA))?.decisions.find(x => x.id === id && x.state === 'OPEN')
   const href = d && comparisonHref(d)
-  if (!m.stateDir || !href) return '등록된 비교 화면이 없다'
+  if (!m.stateDir || !href) return trUi("등록된 비교 화면이 없다")
   const r = await runSched($, ['dashboard', '--comparison', id], m.root ?? undefined)
-  if (!r.ok) return `비교 화면을 열지 못했다: ${r.text}`
+  if (!r.ok) return trUi`비교 화면을 열지 못했다: ${r.text}`
   const base = `${m.stateDir}/previews`
-  return openManagedHtml($, `${base}/comparison-view-${id}.html`, base, '비교 화면', m.stateDir)
+  return openManagedHtml($, `${base}/comparison-view-${id}.html`, base, trUi("비교 화면"), m.stateDir)
 }
 
 async function openManagedHtml($: EngineInterface, target: string, folder: string, label: string, stateDir?: string): Promise<string> {
+  const trUi = translator(await languageOf($))
   const [file, dir, state] = await Promise.all([
     $.fs.stat(target, { resolve: true }).catch(() => null),
     $.fs.stat(folder, { resolve: true }).catch(() => null),
     stateDir ? $.fs.stat(stateDir, { resolve: true }).catch(() => null) : null,
   ])
   if (stateDir && (!state?.realPath || !dir?.realPath || dir.isLink || file?.isLink
-    || !C.isInside(dir.realPath, state.realPath, caseless()))) return '관리 폴더 밖의 비교 화면은 열지 않는다'
+    || !C.isInside(dir.realPath, state.realPath, caseless()))) return trUi("관리 폴더 밖의 비교 화면은 열지 않는다")
   if (!file?.realPath || file.kind !== 'file' || !dir?.realPath || !C.isInside(file.realPath, dir.realPath, caseless()) || !C.isPreviewFile(file.realPath)) {
-    return `등록된 미리보기 폴더 밖의 파일이라 열지 않는다: ${target}`
+    return trUi`등록된 미리보기 폴더 밖의 파일이라 열지 않는다: ${target}`
   }
   const candidates = C.openerArgv(sysname, file.realPath)
-  if (!candidates) return `이 환경에서는 브라우저를 열 수 없다. 직접 연다: ${file.realPath}`
+  if (!candidates) return trUi`이 환경에서는 브라우저를 열 수 없다. 직접 연다: ${file.realPath}`
   let why = ''
   for (const argv of candidates) {
     const r = await $.process.run(argv, { timeoutMs: 15_000 }).catch(err => {
-      why = `${argv[0]} 실행 실패: ${err instanceof Error ? err.message : String(err)}`
+      why = trUi`${argv[0]} 실행 실패: ${err instanceof Error ? err.message : String(err)}`
       return null
     })
     if (!r) continue
     // explorer.exe는 성공해도 1을 돌려준다. 실행조차 못 했을 때만 실패로 본다
     if (r.exitCode !== 0 && sysname !== 'Windows_NT') {
-      why = `${argv[0]} 종료 코드 ${r.exitCode}`
+      why = trUi`${argv[0]} 종료 코드 ${r.exitCode}`
       continue
     }
-    return `기본 브라우저로 열었다(${label}): ${file.realPath}`
+    return trUi`기본 브라우저로 열었다(${label}): ${file.realPath}`
   }
-  return `브라우저를 열지 못했다(${why}). 직접 연다: ${file.realPath}`
+  return trUi`브라우저를 열지 못했다(${why}). 직접 연다: ${file.realPath}`
 }
 
 /** 저장소를 다시 찾고 sched.py로 스냅샷을 새로 만든다. 작업 상태는 바꾸지 않는다. */
 async function refreshNow($: EngineInterface) {
+  const trUi = translator(await languageOf($))
   await discover($)
   const r = await runSched($, ['snapshot'])
-  return r.ok ? '스냅샷을 다시 만들고 읽었다' : `스냅샷을 만들지 못했다: ${r.text}`
+  return r.ok ? trUi("스냅샷을 다시 만들고 읽었다") : trUi`스냅샷을 만들지 못했다: ${r.text}`
 }
 
 const paletteOf = (v: View): Palette => v.palette ?? cfg.palette
@@ -442,25 +467,26 @@ async function openPane($: EngineInterface) {
 
 /** 작업의 설계·조사 문서를 Pane 안에서 읽는다(docs/asterbraid/ 안의 .md만, 링크로 밖을 가리키면 열지 않는다). 상태는 바꾸지 않는다. */
 async function openDoc($: EngineInterface, task: string, rel: string) {
+  const trUi = translator(await languageOf($))
   const root = (await read($, metaA)).root
   const full = root ? C.docPath(root, rel) : null
   const set = (d: DocView) => update($, docA, () => d)
-  if (!root || !full) return set({ task, path: rel, lines: [], error: `docs/asterbraid 밖이거나 .md가 아니라 열지 않는다: ${rel}` })
+  if (!root || !full) return set({ task, path: rel, lines: [], error: trUi`docs/asterbraid 밖이거나 .md가 아니라 열지 않는다: ${rel}` })
   const [file, dir] = await Promise.all([
     $.fs.stat(full, { resolve: true }).catch(() => null),
     $.fs.stat(C.joinPath(root, 'docs/asterbraid'), { resolve: true }).catch(() => null),
   ])
   if (!file?.realPath || !dir?.realPath || !C.isInside(file.realPath, dir.realPath, caseless())) {
-    return set({ task, path: rel, lines: [], error: `문서를 찾지 못했거나 docs/asterbraid 밖을 가리킨다: ${rel}` })
+    return set({ task, path: rel, lines: [], error: trUi`문서를 찾지 못했거나 docs/asterbraid 밖을 가리킨다: ${rel}` })
   }
   const text = await $.fs.read(file.realPath).catch(() => null)
-  if (text === null) return set({ task, path: rel, lines: [], error: `읽지 못했다: ${rel}` })
+  if (text === null) return set({ task, path: rel, lines: [], error: trUi`읽지 못했다: ${rel}` })
   const all = text.split("\n").map(line => C.stripControl(line.replace(/\r/g, '').replace(/\t/g, '  ')))
   return set({ task, path: rel, lines: all.slice(0, DOC_LINES), more: Math.max(0, all.length - DOC_LINES), error: null })
 }
 
-async function readModels($: EngineInterface, root: string): Promise<M.Policy> {
-  return M.fromAgentFiles(await Promise.all(M.ROLES.map(role => $.fs.read(`${root}/.claude/agents/${M.fileName(role)}`))))
+async function readModels($: EngineInterface, root: string, language: Language = 'ko'): Promise<M.Policy> {
+  return M.fromAgentFiles(await Promise.all(M.ROLES.map(role => $.fs.read(`${root}/.claude/agents/${M.fileName(role)}`))), language)
 }
 
 async function editModels($: EngineInterface, root: string, saved: M.Models, edit: (draft: M.Models) => M.Models) {
@@ -480,6 +506,8 @@ async function discardModels($: EngineInterface, root: string) {
 }
 
 async function saveModels($: EngineInterface, root: string): Promise<void> {
+  const language = await languageOf($)
+  const trUi = translator(language)
   if (!cfg.allowActions) return
   const lock = `models:${root}`
   if (inflight.has(lock)) return
@@ -488,24 +516,24 @@ async function saveModels($: EngineInterface, root: string): Promise<void> {
     const edit = await read($, modelEditA)
     if (edit.root !== root || !edit.draft || !edit.baseline) return
     const draft = edit.draft
-    if (!M.validModels(draft)) throw new Error('지원하지 않는 역할 또는 모델')
-    if ((await read($, metaA)).root !== root) throw new Error('프로젝트가 바뀌었다')
+    if (!M.validModels(draft)) throw new Error(trUi("지원하지 않는 역할 또는 모델"))
+    if ((await read($, metaA)).root !== root) throw new Error(trUi("프로젝트가 바뀌었다"))
     await update($, modelEditA, (old): ModelEdit => ({ ...old, phase: 'saving', message: 'MD 파일에 적용 중…' }))
     const [script, base] = await Promise.all([
       $.fs.stat(`${root}/.claude/hooks/model_config.py`, { resolve: true }),
       $.fs.stat(root, { resolve: true }),
     ])
-    if (!script?.realPath || !base?.realPath || script.kind !== 'file' || !C.isInside(script.realPath, base.realPath, caseless())) throw new Error('model_config.py를 프로젝트에서 찾지 못했다. update를 확인한다')
+    if (!script?.realPath || !base?.realPath || script.kind !== 'file' || !C.isInside(script.realPath, base.realPath, caseless())) throw new Error(trUi("model_config.py를 프로젝트에서 찾지 못했다. update를 확인한다"))
     const r = await $.process.run([...C.launcherArgv(cfg.launcher), script.realPath, 'apply', JSON.stringify(draft), '--expected', JSON.stringify(edit.baseline)], { cwd: base.realPath, timeoutMs: 60_000 })
-    if (r.exitCode !== 0) throw new Error(C.fit(C.redact((r.stderr || r.stdout || 'Python 실행 실패: ' + r.exitCode).trim()), 800))
+    if (r.exitCode !== 0) throw new Error(C.fit(C.redact((r.stderr || r.stdout || (trUi("Python 실행 실패: ") + r.exitCode)).trim()), 800))
     const reported: unknown = JSON.parse(r.stdout)
-    if (!M.validModels(reported) || !M.sameModels(reported, draft)) throw new Error('Python 응답이 요청한 모델과 다르다. MD 파일을 확인한다')
-    const actual = await readModels($, root)
-    if (!M.sameModels(actual.models, draft)) throw new Error('MD 파일 재확인 실패: 변경값이 파일과 일치하지 않는다. 선택 취소 후 다시 읽는다')
+    if (!M.validModels(reported) || !M.sameModels(reported, draft)) throw new Error(trUi("Python 응답이 요청한 모델과 다르다. MD 파일을 확인한다"))
+    const actual = await readModels($, root, language)
+    if (!M.sameModels(actual.models, draft)) throw new Error(trUi("MD 파일 재확인 실패: 변경값이 파일과 일치하지 않는다. 선택 취소 후 다시 읽는다"))
     await update($, modelEditA, (old): ModelEdit => old.root === root ? { ...EMPTY_MODEL_EDIT, root, phase: 'saved', message: '적용 완료 · MD 파일 재확인 성공' } : old)
   } catch (err) {
     const message = C.fit(C.redact(C.stripControl(err instanceof Error ? err.message : String(err))), 800)
-    await update($, modelEditA, (old): ModelEdit => old.root === root ? { ...old, phase: 'error', message: '적용 실패: ' + message } : old)
+    await update($, modelEditA, (old): ModelEdit => old.root === root ? { ...old, phase: 'error', message: trUi("적용 실패: ") + message } : old)
   } finally {
     inflight.delete(lock)
   }
@@ -521,10 +549,11 @@ export const register: Register = (on, options) => {
   // ---------------------------------------------------------------- 수명 주기
 
   on('session.start', async ($, e, next) => {
+    const trUi = translator(await languageOf($))
     await $.command.register({
       name: 'asterbraid',
-      description: 'AsterBraid 관제 Pane과 미리보기: open|close|status|agents|queue|timeline|git|decisions|metrics|errors|backlog|models|preview|refresh|help',
-      argumentHint: '[open|close|<탭>|preview [ID [vN]]|refresh|away|back|rate N|help]',
+      description: trUi('AsterBraid 관제 Pane과 미리보기: open|close|status|agents|queue|timeline|git|decisions|metrics|errors|backlog|models|preview|refresh|help'),
+      argumentHint: trUi('[open|close|<탭>|preview [ID [vN]]|refresh|away|back|rate N|help]'),
       immediate: true,
     })
     sysname = (await $.session.machine().catch(() => null))?.sysname ?? ''
@@ -560,10 +589,11 @@ export const register: Register = (on, options) => {
   on('agent.spawn', async ($, e, next) => {
     const started = await next(e)
     try {
+      const trUi = translator(await languageOf($))
       ensureTimer($)
       // agentId가 없으면 팀원 주소로 대신 잇는다(자기 터미널 Pane에서 도는 팀원은 주소가 곧 id다)
       const id = started.deny === undefined ? (started.agentId ?? started.teammateId) : undefined
-      if (started.deny === undefined && !id) log('warn', 'mod', null, `${e.subagentType} 시작을 기록하지 못했다: 엔진이 에이전트 id를 주지 않았다`, await $.clock.now())
+      if (started.deny === undefined && !id) log('warn', 'mod', null, trUi`${e.subagentType} 시작을 기록하지 못했다: 엔진이 에이전트 id를 주지 않았다`, await $.clock.now())
       if (id) {
         const now = await $.clock.now()
         const mk = C.parseMarker(e.prompt)
@@ -578,12 +608,13 @@ export const register: Register = (on, options) => {
               model: started.model ?? null,
             }
         await update($, runsA, list => C.upsertRun(C.listOf<Run>(list), run))
-        log('info', 'agent', run.task, `${run.role} ${known ? '재개' : '시작'}${mk ? ` (${mk.pool} #${mk.attempt})` : ' · 미연결'}`, now)
+        log('info', 'agent', run.task, `${run.role} ${known ? trUi("재개") : trUi("시작")}${mk ? ` (${mk.pool} #${mk.attempt})` : trUi(" · 미연결")}`, now)
         await flush($)
       }
     } catch (err) {
       // 관찰 실패가 에이전트 실행을 막으면 안 된다. 원인은 활동 탭에 남긴다
-      log('error', 'mod', null, `에이전트 시작 기록 실패: ${err instanceof Error ? err.message : String(err)}`, Date.now())
+      const trUi = translator(await languageOf($))
+      log('error', 'mod', null, trUi`에이전트 시작 기록 실패: ${err instanceof Error ? err.message : String(err)}`, Date.now())
     }
     return started
   }).catch(($, e, next) => next(e))
@@ -602,7 +633,8 @@ export const register: Register = (on, options) => {
           return { ...r, status, endedMs: now }
         }),
       )
-      log(status === 'completed' ? 'info' : 'error', 'agent', task, `${e.subagentType} ${status === 'completed' ? '끝남' : status}`, now)
+      const trUi = translator(await languageOf($))
+      log(status === 'completed' ? 'info' : 'error', 'agent', task, `${e.subagentType} ${status === 'completed' ? trUi("끝남") : status}`, now)
       await flush($)
     } catch {
       // 보고서 전달은 그대로 둔다
@@ -636,7 +668,10 @@ export const register: Register = (on, options) => {
         const summary = C.toolSummary(String(e.tool), e as unknown as Record<string, unknown>, cfg.toolDetail)
         pendingTools.set(e.agentId, C.addCall(pendingTools.get(e.agentId), summary, failed, await $.clock.now()))
       }
-      if (ran.deny !== undefined) log('warn', 'tool', null, `${String(e.tool)} 거부${e.agentId ? '(서브에이전트)' : ''}: ${C.fit(ran.deny, 100)}`, await $.clock.now())
+      if (ran.deny !== undefined) {
+        const trUi = translator(await languageOf($))
+        log('warn', 'tool', null, trUi`${String(e.tool)} 거부${e.agentId ? trUi("(서브에이전트)") : ''}: ${C.fit(ran.deny, 100)}`, await $.clock.now())
+      }
     } catch {
       // 도구 결과는 그대로 둔다
     }
@@ -648,27 +683,30 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'asterbraid' }, async ($, e) => {
     ensureTimer($)
     if (!(await read($, metaA)).stateDir) await discover($) // 리로드 뒤 처음 명령이면 저장소를 다시 찾는다
-    const a = C.parseCommand(e.args)
+    const language = await languageOf($)
+    const trUi = translator(language)
+    const P = C.presentation(language)
+    const a = P.parseCommand(e.args)
     const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
     switch (a.kind) {
       case 'help':
-        return say(C.HELP.join('\n'))
+        return say(P.HELP.join('\n'))
       case 'error':
         return say(a.message)
       case 'open': {
         const r = await openPane($)
-        return say(r.isPlaced ? '관제 Pane을 열었다' : `Pane이 아직 자리를 잡지 못했다: ${r.reason ?? '터미널 폭 부족'}`)
+        return say(r.isPlaced ? trUi("관제 Pane을 열었다") : trUi`Pane이 아직 자리를 잡지 못했다: ${r.reason ?? trUi("터미널 폭 부족")}`)
       }
       case 'close':
         await $.ui.close({ id: PANE })
-        return say('관제 Pane을 닫았다. 개발 작업은 계속된다')
+        return say(trUi("관제 Pane을 닫았다. 개발 작업은 계속된다"))
       case 'tab':
         await setView($, v => ({ ...v, tab: a.tab, ...(a.mode ? { taskMode: a.mode } : {}) }))
         await openPane($)
-        return say(`${C.TAB_LABEL[a.tab]} 탭`)
+        return say(trUi`${P.TAB_LABEL[a.tab]} 탭`)
       case 'layout':
         await setView($, v => ({ ...v, layout: a.layout }))
-        return say(`레이아웃: ${a.layout}`)
+        return say(trUi`레이아웃: ${a.layout}`)
       case 'refresh':
         return say(await refreshNow($))
       case 'preview':
@@ -678,7 +716,7 @@ export const register: Register = (on, options) => {
       case 'palette':
         await setView($, v => ({ ...v, palette: a.palette }))
         await openPane($)
-        return say(`색: ${C.PALETTE_LABEL[a.palette]}`)
+        return say(trUi`색: ${P.PALETTE_LABEL[a.palette]}`)
       default:
         return say(await act($, a))
     }
@@ -700,7 +738,7 @@ export const register: Register = (on, options) => {
     ])
     const view = normalizeView(view0)
     const modelRead = view.tab === 'models' && meta.root
-      ? await readModels($, meta.root).then(policy => ({ policy, error: '' })).catch(err => ({ policy: null, error: P.fit(P.redact(P.stripControl(err instanceof Error ? err.message : String(err))), 800) }))
+      ? await readModels($, meta.root, language).then(policy => ({ policy, error: '' })).catch(err => ({ policy: null, error: P.fit(P.redact(P.stripControl(err instanceof Error ? err.message : String(err))), 800) }))
       : { policy: null, error: '' }
     const modelPolicy = modelRead.policy
     const modelEdit = view.tab === 'models' ? await read($, modelEditA) : EMPTY_MODEL_EDIT
@@ -728,12 +766,26 @@ export const register: Register = (on, options) => {
     const lines = (ls: C.Line[]) => <Box flexDirection="column">{ls.map(line)}</Box>
     const can = cfg.allowActions
 
+    const languageSelect = (
+      <Select key="ui-language" label={trUi('화면 언어')} value={language}
+        options={[{ value: 'ko', label: '한국어' }, { value: 'en', label: 'English' }]}
+        onSelect={async value => {
+          const next = asLanguage(value)
+          if (!next || next === language) return
+          await $.store.set(LANGUAGE_KEY, next)
+          await setView($, v => ({ ...v, lastAction: translator(next)('언어 설정 변경') }))
+          if (!snap || meta.stale) await poll($, true)
+          await showStatus($)
+        }} />
+    )
+
     if (!snap) {
       return (
         <Box flexDirection="column" width={W} {...bg}>
           <Text bold {...toneP('accent')}>✦ ASTERBRAID</Text>
           <Text {...toneP(meta.error ? 'warn' : 'plain')} wrap="wrap">{meta.error ?? trUi('스냅샷을 읽는 중')}</Text>
           <Text {...dimP} wrap="wrap">{trUi("manager가 `sched init` 뒤 작업을 등록하면 여기에 보인다. /asterbraid refresh")}</Text>
+          {languageSelect}
         </Box>
       )
     }
@@ -780,15 +832,7 @@ export const register: Register = (on, options) => {
           <Select key="palette" label={trUi("색")} value={pal}
             options={PALETTES.map(p => ({ value: p, label: PALETTE_LABEL[p] }))}
             onSelect={p => { const next = P.asPalette(p); if (next) void setView($, v => ({ ...v, palette: next })).then(() => openPane($)) }} />
-          <Select key="ui-language" label={trUi('화면 언어')} value={language}
-            options={[{ value: 'ko', label: '한국어' }, { value: 'en', label: 'English' }]}
-            onSelect={async value => {
-              const next = asLanguage(value)
-              if (!next || next === language) return
-              await $.store.set(LANGUAGE_KEY, next)
-              await setView($, v => ({ ...v, lastAction: translator(next)('언어 설정 변경') }))
-              await showStatus($)
-            }} />
+          {languageSelect}
           {line(P.section(trUi('사용자 차례'), W))}
           <Box columnGap={1}>
             <Button key="cmd-decisions" label={trUi`승인·결정 열기 (${userWait}건)`} variant={userWait ? 'primary' : undefined} onPress={() => setView($, v => ({ ...v, tab: 'decisions' }))} />
@@ -1085,7 +1129,7 @@ export const register: Register = (on, options) => {
           {line(P.section(trUi('서브에이전트 모델'), W))}
           <Text {...plainP}>{trUi("현재 파일: ")}{policy.preset === 'custom' ? trUi('사용자 지정') : trUi(M.LABELS[policy.preset])}</Text>
           <Text {...toneP(dirty ? 'warn' : 'dim')} wrap="wrap">{trUi("선택: ")}{selected.preset === 'custom' ? trUi('사용자 지정') : trUi(M.LABELS[selected.preset])}{dirty ? trUi(' · 미적용') : trUi(' · 파일과 일치')}</Text>
-          {edit.message && <Text {...toneP(edit.phase === 'error' ? 'err' : edit.phase === 'saved' ? 'ok' : 'info')} wrap="wrap">{edit.message}</Text>}
+          {edit.message && <Text {...toneP(edit.phase === 'error' ? 'err' : edit.phase === 'saved' ? 'ok' : 'info')} wrap="wrap">{edit.phase === "saving" || edit.phase === "saved" ? trUi(edit.message) : edit.message}</Text>}
           {!valid && <Text {...toneP('warn')} wrap="wrap">{trUi("지원하지 않는 역할 또는 모델 설정이다.")}</Text>}
           {valid && selected.models.implementer === selected.models.verifier && <Text {...toneP('warn')} wrap="wrap">{trUi("Implementer와 Verifier가 같은 모델이다. 검증 다양성이 낮아질 수 있지만 적용할 수 있다.")}</Text>}
           {can && !saving && <Box flexWrap="wrap" columnGap={1}>

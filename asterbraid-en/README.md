@@ -16,7 +16,8 @@ Review and approve pre-implementation deliverables as before via preview HTML in
 ## Prompt edition and Pane language
 - This folder contains the English prompts. The Korean prompt edition is [asterbraid](../asterbraid/).
 - Select an edition at installation and update with `asterbraid.py` from the same edition. Legacy installation records are treated as Korean.
-- In the Pane, select Korean (default) or English in **Commands → Display language**. The selection is saved and does not change prompts or task state. User-authored documents and original engine diagnostics are not translated.
+- In the Pane, select Korean (default) or English in **Commands → Display language**. The selection is saved and does not change prompts or task state. User-authored documents and original engine diagnostics are not translated. Historical activity entries keep the language used when recorded. The manager receives built-in approval notifications in the installed prompt edition.
+- Installation refuses a detected opposite-language prompt even without an installation record, and refuses either source template as an install target.
 
 ## Flow
 ```mermaid
@@ -128,7 +129,7 @@ uv run --no-project python <template location>/asterbraid-en/asterbraid.py insta
 - `update` changes only unedited harness files. Does not touch project settings (`verify.config.json`, `auto.config.json`).
 - Back up original before changes in `.claude/asterbraid.backup/<time>/` (last 3, gitignored). On partial failure (files locked, etc.), restore all and allow return to previous state with `rollback`.
 - Requirements: git, [uv](https://docs.astral.sh/uv/) (Hook/sched run with `uv run --offline`. First time: `uv python install 3.12`). `check` warns if missing. Do not put PATH in `settings.json`.
-- You can ask Claude in project "Install using asterbraid" (settings changes may trigger approval).
+- You can ask Claude in project "Install using asterbraid-en" (settings changes may trigger approval).
 
 ### Update
 1. Get new template (`git pull`).
@@ -218,7 +219,7 @@ To open just one session with a Mod from another folder: `claude --agent manager
 | Approvals/Decisions | Things needing answer at top: open decisions (options/pros/cons/recommendation/select buttons, "Wait for merge only"/"Decide directly", [Alternative/comment] entry → one more confirmation → `decide comment`: decision stays open, collapses below into Reviewing comments (excluded from user's turn count; expand/select immediately with [View options/select now]), manager reopens including that option (`decide add --replaces ID`, ↺ incorporated comment). Decisions with comments not adopted from recommendations even during delegation) → pending previews (open/approve/revision entry → one more confirmation) → decisions made automatically while away (last 3, [Show all]/[Keep all]/[Keep]/[Reconsider]) |
 | Git/Metrics | Integration branch HEAD, task branches and verification counts, integration queue, recent results, scheduler metrics and Mod observations (concurrency, tokens, estimated session cost) |
 | Activity | State changes, integration results, decisions, agent starts/ends, tool refusals, warnings. Show only errors/warnings |
-| Commands | Buttons/selectors: refresh, browser dashboard, layout, close Pane, refresh interval −/+, color (theme/night/campfire/forest/rose/charcoal/paper), user decision delegation (direct/away/all with apply), design review (off/deep only/ask each deep), pause/resume new assignments, concurrent limits per pool −/+. Task priority ▲/▼ in Tasks tab by expanding unassigned task. Below, equivalent `/asterbraid` commands |
+| Commands | Buttons/selectors: refresh, browser dashboard, layout, close Pane, refresh interval −/+, color (theme/night/campfire/forest/rose/charcoal/paper), display language (Korean/English), user decision delegation (direct/away/all with apply), design review (off/deep only/ask each deep), pause/resume new assignments, concurrent limits per pool −/+. Task priority ▲/▼ in Tasks tab by expanding unassigned task. Below, equivalent `/asterbraid` commands |
 | Remaining Work | Work not yet registered as tasks (`## Remaining Work` table in `docs/asterbraid/INDEX.md`), grouped by kind: user actions, things to decide next, follow-up task candidates, roadmap. With source (file/section). Read-only (manager edits on final/intermediate handoff). End of Overview/Tasks tabs: `☰ N remaining work items → tab 8 Remaining Work` |
 
 ## Commands (`/asterbraid`)
@@ -339,7 +340,8 @@ Change Mod settings through Claude Code settings menu (or `pluginConfigs` in set
 | `stallMinutes` | 10 | Stall warning if no tool calls for this duration |
 | `tellManager` | false | If on, append new warnings once as manager-readable notes |
 | `palette` | theme | theme: terminal colors / night: night sky (also in Commands/`/asterbraid palette`) |
-View selections (tabs/filters/layout/colors) are session state, survive reload and default in new session.
+| `uiLanguage` | ko | ko: Korean / en: English (also in Commands; stored choice takes precedence) |
+View selections (tabs/filters/layout/colors) are session state, survive reload and default in new session. Display language is saved separately across sessions.
 
 ## Security
 - Mod returns `next(e)` results unchanged from observation Hooks (`agent.spawn`, `agent.report`, `tool.call`). Does not change permission decisions/tool inputs/prompts.

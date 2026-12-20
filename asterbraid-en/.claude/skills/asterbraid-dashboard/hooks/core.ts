@@ -912,7 +912,8 @@ const overviewLines = (snap: Snapshot, runs: Run[], now: number, width: number):
   const tasks = live.length ? live : sorted
   if (!sorted.length) lines.push([{ text: trUi('등록된 작업이 없다. manager가 sched add로 등록한다'), tone: 'dim' }])
   const idW = Math.min(32, Math.max(8, ...tasks.slice(0, 8).map(t => strWidth(t.id)))) // ID는 자르지 않고 제목을 줄인다
-  const titleW = Math.max(8, width - 2 - (idW + 1) - 9 - 22)
+  const stateW = language === 'en' ? 15 : 8
+  const titleW = Math.max(8, width - 2 - (idW + 1) - (stateW + 1) - 22)
   for (const t of tasks.slice(0, 8)) {
     const m = taskMark(t, runs)
     const r = runningRuns(runs).find(x => x.task === t.id)
@@ -929,7 +930,7 @@ const overviewLines = (snap: Snapshot, runs: Run[], now: number, width: number):
     lines.push([
       { text: `${m.mark} `, tone: m.tone },
       { text: `${pad(t.id, idW)} `, bold: true },
-      { text: `${pad(m.label, Math.max(8, strWidth(m.label)))} `, tone: m.tone },
+      { text: `${pad(m.label, Math.max(stateW, strWidth(m.label)))} `, tone: m.tone },
       { text: `${pad(t.title, titleW)} `, tone: t.state === 'COMPLETED' ? 'dim' : 'plain' },
       { text: who, tone: whoTone },
     ])
@@ -975,11 +976,12 @@ const backlogLines = (snap: Snapshot, width: number): Line[] => {
     out.push([{ text: trUi('남은 일이 없다. manager가 끝·중간 인계 때 `## 남은 일` 표를 채운다'), tone: 'dim' }])
     return out.map(l => fitLine(l, width))
   }
-  const kinds = [...new Set(snap.backlog.map(b => b.kind || '기타'))].sort((a, b) => backlogRank(a) - backlogRank(b))
+  const kindOf = (b: Snapshot['backlog'][number]) => b.kind || (language === 'ko' ? '기타' : '')
+  const kinds = [...new Set(snap.backlog.map(kindOf))].sort((a, b) => backlogRank(a) - backlogRank(b))
   for (const k of kinds) {
-    const items = snap.backlog.filter(b => (b.kind || '기타') === k)
+    const items = snap.backlog.filter(b => kindOf(b) === k)
     const m = BACKLOG_MARK[backlogRank(k)]!
-    out.push(section(trUi`${k === '기타' ? trUi(k) : k} ${items.length}건`, width))
+    out.push(section(trUi`${k || trUi('기타')} ${items.length}건`, width))
     for (const b of items) {
       wrapText(b.item, w - 2, 3).forEach((t, i) => out.push(i ? [{ text: `  ${t}` }] : [{ text: m.mark, tone: m.tone }, { text: t }]))
       if (b.source) wrapText(trUi`출처 ${b.source}`, w, 2).forEach(t => out.push([{ text: `    ${t}`, tone: 'dim' }]))
@@ -1029,7 +1031,7 @@ const queueLines = (snap: Snapshot, filter: QueueFilter, expanded: string | null
     push([
       { text: `${m.mark} `, tone: m.tone },
       { text: pad(t.id, idW), bold: true },
-      { text: pad(m.label, Math.max(10, strWidth(m.label))), tone: m.tone },
+      { text: pad(m.label, Math.max(language === 'en' ? 15 : 10, strWidth(m.label) + 1)), tone: m.tone },
       { text: `p${t.priority} ${t.risk}/${t.profile} ↻${t.retries} `, tone: 'dim' },
       ...(t.profile === 'fast' ? [{ text: trUi('작게 '), tone: 'accent' as Tone }] : []),
       { text: t.title },
@@ -1077,7 +1079,7 @@ const doneGroups = (snap: Snapshot | null, runs: Run[]) => {
 
 const padL = (s: string, w: number) => ' '.repeat(Math.max(0, w - strWidth(s))) + s
 const ROLE_W = 12
-const STEP_W = 24
+const STEP_W = language === 'en' ? 32 : 24
 
 /** Claude Code가 보고한 모델을 표시한다. 요청만 알면 ~, 둘 다 없으면 ?로 구분한다. */
 const agentModelLabel = (r: Run, wide: boolean): string => {
@@ -1247,7 +1249,8 @@ const timelineLines = (snap: Snapshot, now: number, width: number): Line[] => {
     }
     out.push([{ text: `${pad(t.id, idW)} `, bold: true }, { text: cells.join(''), tone: mark(t.state).tone }])
   }
-  out.push([{ text: trUi('r 조사 d 설계 p 미리보기 ? 승인대기 █ 구현 ↻ 재작업 ▒ 검증 ⇢ 병합대기 ≡ 병합 x 보류 · 대기'), tone: 'dim' }])
+  const legend = trUi('r 조사 d 설계 p 미리보기 ? 승인대기 █ 구현 ↻ 재작업 ▒ 검증 ⇢ 병합대기 ≡ 병합 x 보류 · 대기')
+  for (const text of language === 'en' ? wrapText(legend, width, Infinity) : [legend]) out.push([{ text, tone: 'dim' }])
   return out
 }
 
@@ -1304,10 +1307,11 @@ const metricLines = (snap: Snapshot, runs: Run[], usage: { costUsd: number | nul
   wrap([trUi`구현 동시 최대 ${num('implement_peak_parallel') ?? '-'}/${num('implement_slot_limit') ?? '-'}`, util === null ? '' : trUi`슬롯 활용 ${Math.round(util * 100)}%`])
   const by = Object.entries((m.seconds_by_state ?? {}) as Record<string, number>).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 6)
   const top = by[0]?.[1] ?? 0
-  const cells = Math.max(4, Math.min(24, width - 22))
+  const stateW = language === 'en' ? 15 : 8
+  const cells = Math.max(4, Math.min(24, width - stateW - 14))
   for (const [k, v] of by) {
     const n = top ? Math.max(1, Math.round((v / top) * cells)) : 0
-    out.push([{ text: `${pad(mark(k).label, 8)} ` }, { text: '█'.repeat(n).padEnd(cells), tone: 'accent' }, { text: ` ${fmtDur(v * 1000)}`, tone: 'dim' }])
+    out.push([{ text: `${pad(mark(k).label, stateW)} ` }, { text: '█'.repeat(n).padEnd(cells), tone: 'accent' }, { text: ` ${fmtDur(v * 1000)}`, tone: 'dim' }])
   }
   out.push(section(trUi('이 세션 (Mod 관측)'), width))
   const tok = runs.reduce((n, r) => n + (r.tokens ?? 0), 0)

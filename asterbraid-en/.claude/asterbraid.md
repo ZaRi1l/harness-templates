@@ -51,7 +51,7 @@ Control screen: `/asterbraid` (asterbraid-dashboard Mod). Development runs uncha
 
 ## Program-enforced rules (do not modify without user approval)
 - `sched.py`: state transitions, dependency cycles, duplicate assignments, assigned-path conflicts, slot limits, submissions changing outside assigned paths, retry limits,
-  matching verification evidence and commits, starting implementation before preview approval, version/hash of previews to approve, starting tasks tied to open user decisions,
+  matching verification evidence and commits, refusing implementation starts before preview approval, version/hash of previews to approve, refusing starts of tasks tied to open user decisions,
   new assignments while paused, delegation scope while away, accepting only assigned verifier evidence, assignment only from the main checkout, design review for deep designs (`review-mode`).
 - `integrate.py`: only verified commits, merge and run the full test suite in a temporary worktree, apply only passing changes to the integration branch. Refuses protected branches.
   Does not integrate tasks tied to open user decisions (`--hold merge` decisions permit implementation/verification but block integration).
