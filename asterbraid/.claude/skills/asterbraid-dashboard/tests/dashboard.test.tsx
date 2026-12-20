@@ -1376,6 +1376,36 @@ test('English pane preserves full state, timeline and model labels at normal wid
   expect(agents).toContain('(team waiting)')
 })
 
+test('English agent rows retain tool counts and tokens at 72 columns and last tool at 90', async () => {
+  const en = C.presentation('en')
+  const snap = { ...SNAP, tasks: [task({ id: 'A', state: 'IMPLEMENTING' })] }
+  const agents = [
+    run({ agentId: 'v', role: 'verifier', task: 'A', pool: 'review', model: 'sonnet', status: 'idle', tools: 34, tokens: 53_000 }),
+    run({ agentId: 'i', role: 'implementer', task: 'A', pool: 'implement', model: 'opus', tools: 12, tokens: 21_000, lastTool: 'Read' }),
+  ]
+  for (const width of [72, 90, 100]) {
+    const lines = en.agentLines(snap, agents, 500_000, null, true, width)
+    expect(lines.every(l => en.lineWidth(l) <= width)).toBe(true)
+    const text = lines.map(l => l.map(s => s.text).join(''))
+    const active = text.find(l => l.includes('implementer')) ?? ''
+    const waiting = text.find(l => l.includes('verifier')) ?? ''
+    expect(active).toMatch(/8m20s\s+Tools 12\s+21k/)
+    expect(waiting).toMatch(/Design review \((team )?waiting\)/)
+    expect(waiting).toMatch(/Tools 34\s+53k/)
+    if (width >= 90) expect(active).toContain('Read')
+  }
+})
+
+test('English agent row uses spare step padding for three-digit tool counts at 72 columns', async () => {
+  const en = C.presentation('en')
+  const snap = { ...SNAP, tasks: [task({ id: 'A', state: 'IMPLEMENTING' })] }
+  const active = run({ agentId: 'i', role: 'implementer', task: 'A', pool: 'implement', model: 'opus', tools: 250, tokens: 21_000 })
+  const lines = en.agentLines(snap, [active], 500_000, null, true, 72)
+  expect(lines.every(l => en.lineWidth(l) <= 72)).toBe(true)
+  const row = lines.map(l => l.map(s => s.text).join('')).find(l => l.includes('implementer')) ?? ''
+  expect(row).toMatch(/Implement\s+8m20s\s+Tools 250\s+21k/)
+})
+
 test('English display also localizes results, without changing approval command or prompt edition', async ($, on) => {
   const calls = engine(on, SNAP, { promptLanguage: 'ko' })
   const messages: string[] = []

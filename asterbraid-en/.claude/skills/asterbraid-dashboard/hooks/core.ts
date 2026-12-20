@@ -1117,20 +1117,34 @@ const agentLines = (snap: Snapshot | null, runs: Run[], now: number, expanded: s
   const modelW = wideModel ? 10 : 7 // 공백 포함, [Sonnet] / [~SON]도 들어간다
   const roleW = Math.min(ROLE_W, Math.max(8, width - 7 - modelW))
   const showTime = width >= 7 + roleW + modelW + 8
-  // 단계 이름과 팀원 대기 상태를 먼저 보존한다. 모델 열은 오른쪽 부가 열의 여유를 사용한다.
-  const stepW = Math.max(0, Math.min(STEP_W, width - 7 - roleW - modelW - (showTime ? 8 : 1)))
-  const base = 7 + roleW + modelW + 1 + stepW + (showTime ? 7 : 0)
-  const originalBase = 5 + 2 + ROLE_W + 1 + STEP_W + 7
-  const cols = { tools: width >= Math.max(base, originalBase) + 8, tokens: width >= Math.max(base, originalBase) + 14, last: width >= Math.max(base, originalBase) + 26 }
-
   const row = (r: Run, branch: string) => {
     const done = ended.has(r.agentId)
     const tone: Tone = r.status === 'running' ? 'accent' : r.status === 'completed' || done ? 'ok' : r.status === 'idle' ? 'dim' : 'err'
     const sym = r.status === 'running' ? '●' : r.status === 'completed' || done ? '✓' : r.status === 'idle' ? '◌' : '✗'
     const round = poolRound(snap, r)
+    // English rows use a compact waiting label in narrow panes and reserve only the step width needed.
+    // Korean keeps its original fixed grid. Optional metrics use the remaining columns.
+    const waiting = r.status === 'idle' && !done
+    const waitingLabel = language === 'en' && width < 90 ? ' (waiting)' : trUi(' (팀원 대기)')
     const step = r.task
-      ? `${POOL_LABEL[r.pool ?? ''] ?? r.pool ?? ''}${round && round > 1 ? trUi` ${round}회차` : ''}${r.status === 'idle' && !done ? trUi(' (팀원 대기)') : ''}`
+      ? `${POOL_LABEL[r.pool ?? ''] ?? r.pool ?? ''}${round && round > 1 ? trUi` ${round}회차` : ''}${waiting ? waitingLabel : ''}`
       : fit(r.description || trUi('미연결'), STEP_W)
+    const toolText = trUi`도구 ${r.tools}`
+    const tokenText = r.tokens !== null ? `${Math.round(r.tokens / 1000)}k` : '-'
+    const toolsW = language === 'en' ? Math.max(8, strWidth(toolText) + 1) : 8
+    const tokensW = language === 'en' ? Math.max(6, strWidth(tokenText) + 1) : 6
+    const rowBase = 7 + roleW + modelW + 1 + (showTime ? 7 : 0)
+    const originalRowBase = 5 + 2 + ROLE_W + 1 + 7
+    // If metrics need more room, give up optional step padding before dropping their columns.
+    const metricSpace = width - Math.max(rowBase, originalRowBase) - toolsW - tokensW
+    const stepLimit = language === 'en'
+      ? Math.min(STEP_W, Math.max(strWidth(step), Math.min(23, metricSpace)))
+      : STEP_W
+    const stepW = Math.max(0, Math.min(stepLimit, width - 7 - roleW - modelW - (showTime ? 8 : 1)))
+    const base = rowBase + stepW
+    const originalBase = originalRowBase + stepLimit
+    const available = width - Math.max(base, originalBase)
+    const cols = { tools: available >= toolsW, tokens: available >= toolsW + tokensW, last: available >= toolsW + tokensW + 12 }
     push([
       { text: `  ${branch} `, tone: 'dim' },
       { text: `${sym} `, tone },
@@ -1138,8 +1152,8 @@ const agentLines = (snap: Snapshot | null, runs: Run[], now: number, expanded: s
       { text: ' ' + pad(agentModelLabel(r, wideModel), modelW - 1), tone: 'info' },
       ...(stepW > 0 ? [{ text: ` ${pad(step, stepW)}`, tone: (r.task ? 'plain' : 'warn') as Tone }] : showTime ? [{ text: ' ' }] : []),
       ...(showTime ? [{ text: padL(fmtDur((r.endedMs ?? now) - r.startedMs), 7), tone: 'dim' as Tone }] : []),
-      ...(cols.tools ? [{ text: padL(trUi`도구 ${r.tools}`, 8), tone: (r.errors ? 'warn' : 'dim') as Tone }] : []),
-      ...(cols.tokens ? [{ text: padL(r.tokens !== null ? `${Math.round(r.tokens / 1000)}k` : '-', 6), tone: 'dim' as Tone }] : []),
+      ...(cols.tools ? [{ text: padL(toolText, toolsW), tone: (r.errors ? 'warn' : 'dim') as Tone }] : []),
+      ...(cols.tokens ? [{ text: padL(tokenText, tokensW), tone: 'dim' as Tone }] : []),
       ...(cols.last ? [{ text: `  ${r.lastTool || ''}${r.errors ? trUi` · 오류 ${r.errors}` : ''}`, tone: 'dim' as Tone }] : []),
     ])
     if (expanded === r.agentId) {
