@@ -261,6 +261,20 @@ def ensure_switch_quiescent(target: Path) -> None:
         raise Refused(f"언어 전환 전 상태를 확인하지 못했다 / Cannot verify switch safety: {e}")
 
 
+def validate_switch_paths(target: Path, paths) -> None:
+    """Do not follow linked managed paths into other files or repositories."""
+    root = target.resolve()
+    for rel in sorted(paths):
+        path = root / rel
+        try:
+            # Resolve also detects Windows directory junctions and redirected
+            # parents, which may not report themselves as symbolic links.
+            if path.is_symlink() or path.resolve() != path:
+                raise Refused(f"연결된 하네스 경로 / Linked harness path: {rel}")
+        except (OSError, RuntimeError) as e:
+            raise Refused(f"하네스 경로를 확인하지 못했다 / Cannot inspect harness path: {rel}: {e}")
+
+
 def validate_language_switch(target: Path, mode: str, lock: dict | None,
                              language: str, installed_language: str | None, replace: bool) -> str:
     if mode != "update" or replace:
@@ -275,20 +289,30 @@ def validate_language_switch(target: Path, mode: str, lock: dict | None,
     # A managed-file hash is the proof that an old prompt can be safely replaced.
     if not isinstance(lock.get("files"), dict):
         raise Refused("설치 기록의 files가 잘못됐다 / Invalid managed file record")
+    managed = harness_files()
+    canonical = {rel.casefold(): rel for rel in managed}
     for rel, digest in lock["files"].items():
-        parts = rel.split("/")
-        if (parts[0] != ".claude" or len(parts) < 2 or
-                any(part in ("", ".", "..") for part in parts) or
-                "\\" in rel or ":" in rel or rel in PROJECT_OWNED or
-                rel == LOCK or rel.startswith(BACKUP + "/") or
+        key = rel.casefold()
+        parts = key.split("/")
+        if (not rel.startswith(".claude/") or len(parts) < 2 or
+                any(not part or part.endswith((" ", ".")) for part in parts) or
+                "\\" in rel or ":" in rel or set(parts) & SKIP_PARTS or
+                key in PROJECT_OWNED or key in (".claude/settings.local.json", LOCK, BACKUP) or
+                key.startswith(BACKUP + "/") or "/.claude-plugin/types/" in key or
+                canonical.get(key, rel) != rel or
                 not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
             raise Refused(f"설치 기록의 관리 파일이 잘못됐다 / Invalid managed file: {rel}")
+        canonical[key] = rel
+    validate_switch_paths(target, set(lock["files"]) | set(managed) |
+                          PROJECT_OWNED | {LOCK, BACKUP, "CLAUDE.md", ".gitignore"})
     return source
 
 
 def plan(target: Path, mode: str, replace: bool = False, switch_language: bool = False) -> tuple[list, dict]:
     """(할 일 목록, 새 lock). 할 일: (종류, 경로, 설명). 종류: copy·remove·write·keep.
     replace: 내용이 다른 하네스 파일도 템플릿 것으로 바꾼다(바꾸기 전 원본은 백업에 남는다). 프로젝트 설정은 대상이 아니다."""
+    if switch_language:
+        validate_switch_paths(target, {LOCK, BACKUP, ".claude/asterbraid.md"})
     lock_path = target / LOCK
     try:
         lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else None

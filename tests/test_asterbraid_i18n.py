@@ -463,3 +463,49 @@ class TestPromptEditionSwitch(unittest.TestCase):
         self.assertEqual((folder / 'state.json').read_bytes(), state)
         self.ok(EN, 'check')
         self.hook('sched.py', 'resume')
+
+    def test_switch_refuses_linked_managed_paths_and_backup(self):
+        self.ok(KO, 'install', '--yes')
+        manager = self.target / self.MANAGER
+        outside = self.target.parent / 'external.md'
+        old = manager.read_bytes()
+        outside.write_bytes(old)
+        manager.unlink()
+        try:
+            manager.symlink_to(outside)
+        except OSError as e:
+            self.skipTest(f'symlinks unavailable: {e}')
+        self.refused(EN, 'update', '--switch-language', '--yes', path=self.MANAGER)
+        self.assertEqual(outside.read_bytes(), old)
+        self.assertTrue(manager.is_symlink())
+        manager.unlink()
+        manager.write_bytes(old)
+        agents = manager.parent
+        external_dir = self.target.parent / 'external-agents'
+        agents.rename(external_dir)
+        agents.symlink_to(external_dir, target_is_directory=True)
+        before = (external_dir / 'manager.md').read_bytes()
+        self.refused(EN, 'update', '--switch-language', '--yes')
+        self.assertEqual((external_dir / 'manager.md').read_bytes(), before)
+        agents.unlink()
+        external_dir.rename(agents)
+        backup = self.target / '.claude/asterbraid.backup'
+        external_backup = self.target.parent / 'external-backup'
+        backup.rename(external_backup)
+        backup.symlink_to(external_backup, target_is_directory=True)
+        self.refused(EN, 'update', '--switch-language', '--yes', path='.claude/asterbraid.backup')
+        self.assertEqual(len(list(external_backup.iterdir())), 1)
+
+    def test_switch_refuses_reserved_or_outside_lock_paths(self):
+        import hashlib
+        self.ok(KO, 'install', '--yes')
+        original = self.lock()
+        protected = '.claude/settings.local.json'
+        (self.target / protected).write_bytes(b'user settings')
+        for path in (protected, '.claude/Settings.Local.json', '.claude/settings.local.json.',
+                     '.claude/worktrees/task/file', '.claude/WORKTREES/task/file',
+                     '.claude/agents/Manager.md', '.claude/../CLAUDE.md'):
+            lock = dict(original, files=dict(original['files']))
+            lock['files'][path] = hashlib.sha256(b'user settings').hexdigest()
+            self.write_lock(lock)
+            self.refused(EN, 'update', '--switch-language', '--yes', path=path)
