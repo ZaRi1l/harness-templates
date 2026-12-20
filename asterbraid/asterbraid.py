@@ -189,10 +189,31 @@ def fold_hooks(groups: list) -> int:
     return removed
 
 
+def prompt_language(root: Path):
+    """Recognize a shipped prompt edition; a custom or missing heading is unknown."""
+    path = root / ".claude/asterbraid.md"
+    if not path.is_file():
+        return None
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    return {"# AsterBraid harness rules": "en", "# AsterBraid 하네스 규칙": "ko"}.get(lines[0].strip() if lines else "")
+
+
 def template_language() -> str:
     """Identify the prompt edition even when the template folder has been renamed."""
-    heading = (TEMPLATE / ".claude/asterbraid.md").read_text(encoding="utf-8").splitlines()[0]
-    return "en" if heading == "# AsterBraid harness rules" else "ko"
+    language = prompt_language(TEMPLATE)
+    if language is None:
+        raise Refused("템플릿 언어를 확인할 수 없다 / Cannot identify the template prompt edition")
+    return language
+
+
+def is_template_target(target: Path) -> bool:
+    # Refuse either source edition and its ancestors/descendants, including a resolved sibling symlink.
+    sources = {TEMPLATE}
+    for name in ("asterbraid", "asterbraid-en"):
+        sibling = (TEMPLATE.parent / name).resolve()
+        if (sibling / "asterbraid.py").is_file() and (sibling / ".claude/asterbraid.md").is_file():
+            sources.add(sibling)
+    return any(target == src or src in target.parents or target in src.parents for src in sources)
 
 
 def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
@@ -205,7 +226,8 @@ def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
     if mode == "update" and not lock:
         raise Refused("설치 기록이 없다. 먼저 install을 쓴다")
     language = template_language()
-    if lock and lock.get("language", "ko") != language:
+    installed_language = prompt_language(target)
+    if (lock and lock.get("language", "ko") != language) or (installed_language and installed_language != language):
         raise Refused("설치된 언어와 템플릿 언어가 다르다 / Prompt edition mismatch; use the originally installed edition")
     old = (lock or {}).get("files", {})
     acts, files = [], {}
@@ -465,7 +487,7 @@ def main() -> int:
     try:
         if not target.is_dir():
             raise Refused(f"폴더가 없다: {target}")
-        if target == TEMPLATE or TEMPLATE in target.parents or target in TEMPLATE.parents:
+        if is_template_target(target):
             raise Refused("템플릿 저장소 자체에는 설치하지 않는다")
         if a.mode == "check":
             return check(target)
