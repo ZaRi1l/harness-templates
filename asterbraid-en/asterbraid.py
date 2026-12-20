@@ -217,6 +217,50 @@ def is_template_target(target: Path) -> bool:
     return any(target == src or src in target.parents or target in src.parents for src in sources)
 
 
+def ensure_switch_quiescent(target: Path) -> None:
+    """Inspect the project and scheduler read-only. The user must also close all sessions."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "--path-format=absolute",
+             "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+        if result.returncode:
+            # Fresh, not-yet-initialized installs have no Git metadata. Do not
+            # mistake a broken or inaccessible repository for a fresh install.
+            if ("not a git repository" in result.stderr.lower() and
+                    not any((p / ".git").exists() or (p / ".git").is_symlink()
+                            for p in (target, *target.parents))):
+                return
+            raise Refused(f"Git 저장소를 확인하지 못했다 / Cannot inspect Git repository: {result.stderr.strip()}")
+        lines = result.stdout.splitlines()
+        if len(lines) != 3:
+            raise Refused("Git 루트를 확인하지 못했다 / Cannot inspect Git root")
+        root, git_dir, common = (Path(line).resolve() for line in lines)
+        if root != target.resolve() or git_dir != common:
+            raise Refused("메인 체크아웃의 프로젝트 루트에서만 언어를 전환한다 / Switch at the main checkout root")
+        folder = common / "claude-auto"
+        for name in ("state.lock", "integrate.lock", "models.lock"):
+            guard = folder / name
+            if guard.exists() or guard.is_symlink():
+                raise Refused(f"작업 잠금이 있다 / Active lock: {name}")
+        path = folder / "state.json"
+        if not path.exists() and not path.is_symlink():
+            return
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if (not isinstance(state, dict) or not isinstance(state.get("paused"), dict)
+                or not state["paused"] or not isinstance(state.get("tasks"), dict)):
+            raise Refused("스케줄러를 일시 중지하고 상태를 확인한다 / Pause scheduler and check task state")
+        idle = {"PENDING", "READY", "AWAITING_APPROVAL", "READY_TO_MERGE", "RETRY",
+                "BLOCKED", "COMPLETED", "CANCELLED"}
+        active = [task_id for task_id, task in state["tasks"].items()
+                  if not isinstance(task, dict) or not isinstance(task.get("state"), str)
+                  or task["state"] not in idle]
+        if active:
+            raise Refused("실행 중이거나 확인할 수 없는 작업 / Active or unknown tasks: " + ", ".join(active))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        raise Refused(f"언어 전환 전 상태를 확인하지 못했다 / Cannot verify switch safety: {e}")
+
+
 def validate_language_switch(target: Path, mode: str, lock: dict | None,
                              language: str, installed_language: str | None, replace: bool) -> str:
     if mode != "update" or replace:
@@ -258,6 +302,7 @@ def plan(target: Path, mode: str, replace: bool = False, switch_language: bool =
     installed_language = prompt_language(target)
     if switch_language:
         validate_language_switch(target, mode, lock, language, installed_language, replace)
+        ensure_switch_quiescent(target)
     elif (lock and lock.get("language", "ko") != language) or (installed_language and installed_language != language):
         raise Refused("설치된 언어와 템플릿 언어가 다르다 / Prompt edition mismatch; use the originally installed edition")
     old = (lock or {}).get("files", {})
@@ -554,6 +599,12 @@ def main() -> int:
     if not a.apply and not confirm():
         return 0
     try:
+        if a.switch_language:
+            # Re-plan as well as rechecking scheduler state after interactive
+            # confirmation: a custom edit made meanwhile must not be lost.
+            fresh_acts, fresh_lock = plan(target, a.mode, switch_language=True)
+            if fresh_acts != acts or fresh_lock != lock:
+                raise Refused("미리보기 이후 변경이 있다 / Switch plan changed; preview again")
         apply(target, acts, lock)
     except Refused as e:
         print(f"[asterbraid] 거부: {e}", file=sys.stderr)

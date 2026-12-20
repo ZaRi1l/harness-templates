@@ -231,3 +231,89 @@ class TestPromptEditionSwitch(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
         self.ok(EN, 'update', '--switch-language', '--yes')
         self.assertEqual(self.lock()['language'], 'en')
+
+    def git(self, *args, target=None):
+        r = subprocess.run(['git', '-C', str(target or self.target), *args],
+                           capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout.strip()
+
+    def init_repo(self):
+        self.git('init')
+        self.git('config', 'user.name', 'Test')
+        self.git('config', 'user.email', 'test@example.invalid')
+
+    def write_state(self, state):
+        d = self.target / '.git/claude-auto'
+        d.mkdir(parents=True, exist_ok=True)
+        (d / 'state.json').write_text(json.dumps(state), encoding='utf-8')
+        return d
+
+    def test_switch_rejects_linked_worktree_and_subdirectory(self):
+        self.ok(KO, 'install', '--yes')
+        self.init_repo()
+        self.git('add', '.')
+        self.git('commit', '-m', 'initial')
+        worktree = self.target.parent / 'worktree'
+        self.git('worktree', 'add', '-b', 'task', str(worktree))
+        before = {rel: p.read_bytes() for rel, p in files(worktree).items()}
+        self.refused(EN, 'update', '--switch-language', '--yes', target=worktree)
+        self.assertEqual(before, {rel: p.read_bytes() for rel, p in files(worktree).items()})
+        nested = self.target / 'nested'
+        nested.mkdir()
+        self.ok(KO, 'install', '--yes', target=nested)
+        self.refused(EN, 'update', '--switch-language', '--yes', target=nested)
+
+    def test_switch_refuses_unpaused_active_or_corrupt_state(self):
+        self.ok(KO, 'install', '--yes')
+        self.init_repo()
+        for state in ('RESEARCHING', 'DESIGNING', 'PREVIEWING', 'IMPLEMENTING', 'VERIFYING', 'MERGING', 'UNKNOWN'):
+            with self.subTest(state=state):
+                self.write_state({'paused': {'reason': 'maintenance'}, 'tasks': {'T': {'state': state}}})
+                self.refused(EN, 'update', '--switch-language', '--yes')
+        for bad in ({'paused': None, 'tasks': {}}, {'paused': True, 'tasks': {}},
+                    {'paused': {'reason': 'maintenance'}, 'tasks': []},
+                    {'paused': {'reason': 'maintenance'}, 'tasks': {'T': {}}}):
+            self.write_state(bad)
+            self.refused(EN, 'update', '--switch-language', '--yes')
+        folder = self.write_state({'paused': {'reason': 'maintenance'}, 'tasks': {}})
+        (folder / 'state.json').write_text('not JSON', encoding='utf-8')
+        self.refused(EN, 'update', '--switch-language', '--yes')
+        self.write_state({'paused': {'reason': 'maintenance'}, 'tasks': {}})
+        for lock in ('state.lock', 'integrate.lock', 'models.lock'):
+            path = folder / lock
+            path.write_text('held', encoding='utf-8')
+            self.refused(EN, 'update', '--switch-language', '--yes')
+            path.unlink()
+
+    def test_switch_preserves_paused_pending_state(self):
+        self.ok(KO, 'install', '--yes')
+        self.init_repo()
+        folder = self.write_state({'paused': {'reason': 'maintenance'}, 'tasks': {
+            'T1': {'state': 'PENDING'}, 'T2': {'state': 'AWAITING_APPROVAL'},
+            'T3': {'state': 'READY_TO_MERGE'}, 'T4': {'state': 'BLOCKED'}}})
+        (folder / 'dashboard.json').write_bytes(b'{"uiLanguage":"ko"}')
+        (folder / 'preview.html').write_bytes(b'<html>preview</html>')
+        before = {rel: p.read_bytes() for rel, p in files(folder).items()}
+        self.ok(EN, 'update', '--switch-language', '--yes')
+        self.assertEqual(before, {rel: p.read_bytes() for rel, p in files(folder).items()})
+
+    def test_switch_rechecks_before_apply(self):
+        import importlib.util
+        from unittest import mock
+        self.ok(KO, 'install', '--yes')
+        self.init_repo()
+        self.write_state({'paused': {'reason': 'maintenance'}, 'tasks': {}})
+        spec = importlib.util.spec_from_file_location('edition_switch_test', EN / 'asterbraid.py')
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+
+        def resume_during_confirmation():
+            self.write_state({'paused': None, 'tasks': {}})
+            return True
+
+        before = (self.target / self.PROMPT).read_bytes(), (self.target / self.LOCK).read_bytes()
+        with mock.patch.object(tool.sys, 'argv', ['asterbraid.py', 'update', str(self.target), '--switch-language']), \
+                mock.patch.object(tool, 'confirm', resume_during_confirmation):
+            self.assertEqual(tool.main(), 2)
+        self.assertEqual(before, ((self.target / self.PROMPT).read_bytes(), (self.target / self.LOCK).read_bytes()))
