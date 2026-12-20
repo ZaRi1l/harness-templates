@@ -299,7 +299,9 @@ class TestPromptEditionSwitch(unittest.TestCase):
         self.assertEqual(before, {rel: p.read_bytes() for rel, p in files(folder).items()})
 
     def test_switch_rechecks_before_apply(self):
+        import contextlib
         import importlib.util
+        import io
         from unittest import mock
         self.ok(KO, 'install', '--yes')
         self.init_repo()
@@ -314,6 +316,150 @@ class TestPromptEditionSwitch(unittest.TestCase):
 
         before = (self.target / self.PROMPT).read_bytes(), (self.target / self.LOCK).read_bytes()
         with mock.patch.object(tool.sys, 'argv', ['asterbraid.py', 'update', str(self.target), '--switch-language']), \
-                mock.patch.object(tool, 'confirm', resume_during_confirmation):
+                mock.patch.object(tool, 'confirm', resume_during_confirmation), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(tool.main(), 2)
         self.assertEqual(before, ((self.target / self.PROMPT).read_bytes(), (self.target / self.LOCK).read_bytes()))
+
+    def hook(self, name, *args, cwd=None):
+        root = cwd or self.target
+        r = subprocess.run([sys.executable, str(root / '.claude/hooks' / name), *args],
+                           cwd=str(root), capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return json.loads(r.stdout) if r.stdout.strip().startswith('{') else r.stdout
+
+    def test_switch_preserves_selected_models_and_project_files(self):
+        import hashlib
+        import re
+        self.ok(KO, 'install', '--yes')
+        self.init_repo()
+        for role, model in (('implementer', 'haiku'), ('verifier', 'opus'), ('architect', 'sonnet')):
+            self.hook('model_config.py', 'set', role, model)
+        paths = {
+            'CLAUDE.md': b'# My own rules\n@.claude/asterbraid.md\n',
+            '.claude/hooks/verify.config.json': b'{"test_command":["python","-m","unittest"]}',
+            '.claude/hooks/auto.config.json': b'{"slots":{"implement":2}}',
+            '.claude/settings.local.json': b'{"permissions":{"allow":["Bash(my test)"]}}',
+            'docs/asterbraid/INDEX.md': b'# My documents',
+            'src/app.py': b'print("my app")',
+        }
+        for rel, content in paths.items():
+            p = self.target / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(content)
+        settings = self.target / '.claude/settings.json'
+        data = json.loads(settings.read_text(encoding='utf-8'))
+        data.setdefault('env', {})['MY_CUSTOM_ENV'] = 'unchanged'
+        data['permissions']['allow'].append('Bash(my test)')
+        data['hooks']['Stop'][0]['hooks'][0]['timeout'] = 960
+        settings.write_text(json.dumps(data), encoding='utf-8')
+        before = self.hook('model_config.py', 'status')
+        self.ok(EN, 'update', '--switch-language', '--yes')
+        self.assertEqual(self.hook('model_config.py', 'status'), before)
+        for role, model in (('implementer', 'haiku'), ('verifier', 'opus'), ('architect', 'sonnet')):
+            rel = f'.claude/agents/{role}.md'
+            expected = (EN / rel).read_bytes().replace(b'\r\n', b'\n')
+            actual = (self.target / rel).read_bytes().replace(b'\r\n', b'\n')
+            self.assertEqual(actual, re.sub(rb'(?m)^model: .+$', b'model: ' + model.encode(), expected, count=1))
+            self.assertEqual(self.lock()['files'][rel], hashlib.sha256(expected).hexdigest())
+        for rel, content in paths.items():
+            self.assertEqual((self.target / rel).read_bytes(), content, rel)
+        updated = json.loads(settings.read_text(encoding='utf-8'))
+        self.assertEqual(updated['env']['MY_CUSTOM_ENV'], 'unchanged')
+        self.assertIn('Bash(my test)', updated['permissions']['allow'])
+        self.assertEqual(updated['hooks']['Stop'][0]['hooks'][0]['timeout'], 960)
+        self.ok(EN, 'check')
+        self.ok(EN, 'update', '--yes')
+        self.assertEqual(self.hook('model_config.py', 'status'), before)
+
+    def installed_files(self):
+        return {rel: p.read_bytes() for rel, p in files(self.target).items()
+                if not rel.startswith('.claude/asterbraid.backup/') and not rel.startswith('.git/')}
+
+    def test_switch_rollback_restores_original_edition_and_lock(self):
+        for src, dst, language in ((KO, EN, 'ko'), (EN, KO, 'en')):
+            with self.subTest(language=language):
+                self.ok(src, 'install', '--yes')
+                before = self.installed_files()
+                self.ok(dst, 'update', '--switch-language', '--yes')
+                latest = max((self.target / '.claude/asterbraid.backup').iterdir())
+                self.assertEqual((latest / self.LOCK).read_bytes(), before[self.LOCK])
+                self.assertEqual((latest / self.MANAGER).read_bytes(), before[self.MANAGER])
+                out = self.ok(dst, 'rollback', '--yes')
+                self.assertIn('Restored prompt edition: ' + language, out)
+                self.assertEqual(before, self.installed_files())
+                self.ok(src, 'check')
+                shutil.rmtree(self.target)
+                self.target.mkdir()
+
+    def test_switch_partial_apply_failure_rolls_back(self):
+        import importlib.util
+        from unittest import mock
+        self.ok(KO, 'install', '--yes')
+        self.init_repo()
+        folder = self.write_state({'paused': {'reason': 'maintenance'}, 'tasks': {'T': {'state': 'PENDING'}}})
+        spec = importlib.util.spec_from_file_location('edition_switch_apply_test', EN / 'asterbraid.py')
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        before = self.installed_files()
+        state = (folder / 'state.json').read_bytes()
+        acts, lock = tool.plan(self.target, 'update', switch_language=True)
+        real_bytes, real_text = Path.write_bytes, Path.write_text
+        counter = [0]
+
+        def fail_second(path, data):
+            counter[0] += 1
+            if counter[0] == 2:
+                raise PermissionError('simulated blocked file')
+            return real_bytes(path, data)
+
+        def fail_lock(path, data, *args, **kwargs):
+            if path == self.target / self.LOCK:
+                # Test recovery even if a lock write partially succeeds.
+                real_text(path, '{"truncated":', *args, **kwargs)
+                raise PermissionError('simulated lock write failure')
+            return real_text(path, data, *args, **kwargs)
+
+        for name, fault in (('write_bytes', fail_second), ('write_text', fail_lock)):
+            with self.subTest(fault=name):
+                with mock.patch.object(Path, name, fault), self.assertRaises(tool.Refused):
+                    tool.apply(self.target, acts, lock)
+                self.assertEqual(before, self.installed_files())
+                self.assertEqual(state, (folder / 'state.json').read_bytes())
+        self.ok(EN, 'update', '--switch-language', '--yes')
+        self.ok(EN, 'check')
+
+    def test_switch_existing_worktree_sync(self):
+        self.ok(KO, 'install', '--yes')
+        self.init_repo()
+        self.git('switch', '-c', 'integration')
+        self.git('add', '.')
+        self.git('commit', '-m', 'initial')
+        self.hook('sched.py', 'init')
+        self.hook('sched.py', 'add', '--id', 'T', '--title', 'Task', '--criteria', 'test', '--paths', 'src/')
+        self.hook('sched.py', 'pause', '--reason', 'language switch')
+        folder = self.target / '.git/claude-auto'
+        state = (folder / 'state.json').read_bytes()
+        worktree = self.target.parent / 'worktree'
+        self.git('worktree', 'add', '-b', 'task-T', str(worktree))
+        local = worktree / 'src/feature.py'
+        local.parent.mkdir()
+        local.write_bytes(b'feature = True\n')
+        self.git('add', 'src', target=worktree)
+        self.git('commit', '-m', 'local work', target=worktree)
+        task_commit = self.git('rev-parse', 'HEAD', target=worktree)
+        old = (worktree / self.MANAGER).read_bytes()
+        self.ok(EN, 'update', '--switch-language', '--yes')
+        self.assertEqual((worktree / self.MANAGER).read_bytes(), old)
+        self.assertEqual((folder / 'state.json').read_bytes(), state)
+        self.git('add', '.')
+        self.git('commit', '-m', 'switch language')
+        result = self.hook('sched.py', 'sync', 'T', cwd=worktree)
+        self.assertEqual(result['result'], 'CLEAN')
+        self.assertEqual((worktree / self.MANAGER).read_bytes().replace(b'\r\n', b'\n'),
+                         (EN / self.MANAGER).read_bytes().replace(b'\r\n', b'\n'))
+        self.git('merge-base', '--is-ancestor', task_commit, 'HEAD', target=worktree)
+        self.assertEqual(local.read_bytes(), b'feature = True\n')
+        self.assertEqual((folder / 'state.json').read_bytes(), state)
+        self.ok(EN, 'check')
+        self.hook('sched.py', 'resume')
