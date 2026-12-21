@@ -15,7 +15,7 @@ Review and approve pre-implementation deliverables as before via preview HTML in
 
 ## Prompt edition and Pane language
 - This folder contains the English prompts. The Korean prompt edition is [asterbraid](../asterbraid/).
-- Select an edition at installation and update with `asterbraid.py` from the same edition. Legacy installation records are treated as Korean.
+- Select an edition at installation and normally update with `asterbraid.py` from the same edition. Use the explicit `--switch-language` procedure below to switch editions. Legacy installation records without a language field are treated as Korean.
 - In the Pane, select Korean (default) or English in **Commands → Display language**. The selection is saved and does not change prompts or task state. User-authored documents and original engine diagnostics are not translated. Historical activity entries keep the language used when recorded. The manager receives built-in approval notifications in the installed prompt edition.
 - Installation refuses a detected opposite-language prompt even without an installation record, and refuses either source template as an install target.
 
@@ -146,6 +146,27 @@ uv run --no-project python <template location>/asterbraid-en/asterbraid.py insta
 | Unedited harness files: `.claude/agents/`, `.claude/hooks/*.py`, `.claude/skills/` (including Mod), `.claude/previewUI/`, `.claude/asterbraid.md` | Edited harness files (notify, no overwrite), `CLAUDE.md` (check only one import line), `verify.config.json`/`auto.config.json` |
 | Add harness permissions/Hooks/Mod entries to `settings.json` (keep existing values) | Personal settings e.g. `settings.local.json`, existing `.gitignore` lines |
 | Add missing lines to `.gitignore` | `docs/asterbraid/` (AI documents), `.git/claude-auto/` (task state/decisions/previews), task branches/worktrees |
+
+### Switch the prompt edition of an existing installation
+
+Run the installer of the **destination edition** from the template repository.
+
+```bash
+# Korean to English
+uv run --no-project python asterbraid-en/asterbraid.py update "<project folder>" --switch-language
+# English to Korean
+uv run --no-project python asterbraid/asterbraid.py update "<project folder>" --switch-language
+```
+
+1. Update the template, review and commit or separately back up existing changes on the project's integration branch in the main checkout. If the project has no installation record, first run `install` using its original edition.
+2. If the scheduler is initialized, run `sched pause` and wait for all research, design, preview, implementation, verification and integration work to finish. Pending tasks, approvals and decisions can remain. **Close all Claude Code agents and manager sessions.** The installer checks state and locks but cannot detect every external process or atomically prevent concurrent execution.
+3. Run the switch command and review the source/destination edition and proposed changes. Non-interactive invocation only previews. Enter `y` in an interactive terminal or use `--yes` to apply non-interactively (this does not bypass safety or conflict checks).
+4. An edited harness file or an untracked conflicting file **blocks the entire switch**. Back up custom instructions separately, restore the original installed harness, switch, then review and reapply the necessary custom instructions. Do not combine switching with `--replace`. Separate user files outside conflicting managed paths stay intact. Linked managed paths (symlinks or junctions) and invalid installation records block switching.
+5. Check with the destination edition's `asterbraid.py check <project folder>`. Existing role models, project settings (normal update merge policy), code, user documents, task state and Pane language are preserved rather than translated. A partial apply failure restores backed-up files including the installation record.
+6. Review and commit the changed harness files and `.claude/asterbraid.lock.json` on the integration branch. Run `sched sync ID` in outstanding task worktrees, resolve conflicts and verify. Reopen the manager and run `sched resume`.
+7. To undo, close the sessions and run `asterbraid.py rollback <project folder>`. This restores the original edition and lock. If already committed/synchronized, commit the restoration on the integration branch and sync worktrees again. If switching also updates an older runtime version, verify or roll back before the new engine writes task state.
+
+Pane display language is independent of the prompt edition. Live switching, automatic semantic merging of custom prompts and automatic worktree overwriting are not supported.
 
 ### Troubleshooting
 - `asterbraid.py check <project folder>`: checks missing files, modified harness files, whether git/uv/`uv run --offline python` run.

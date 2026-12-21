@@ -15,7 +15,7 @@
 
 ## 언어판과 Pane 언어
 - 이 폴더는 한국어 프롬프트판이다. 영어 프롬프트판은 [asterbraid-en](../asterbraid-en/)이다.
-- 설치 시 언어판을 선택하고 업데이트는 같은 언어판의 `asterbraid.py`로 한다. 기존 설치 기록은 한국어로 간주한다.
+- 설치 시 언어판을 선택하고 일반 업데이트는 같은 언어판의 `asterbraid.py`로 한다. 다른 언어판은 아래의 명시적 `--switch-language` 전환을 사용한다. 언어 필드가 없는 기존 설치 기록은 한국어로 간주한다.
 - Pane의 **명령 → 화면 언어**에서 한국어(기본) 또는 English를 선택한다. 선택은 저장되며 프롬프트·작업 상태에는 영향을 주지 않는다. 사용자 작성 문서와 엔진의 원본 진단은 번역하지 않는다. 기존 활동 기록은 기록 당시 언어를 유지한다. manager에게 보내는 승인 알림은 설치된 프롬프트판의 언어를 쓴다.
 - 기존 설치 기록이 없어도 다른 언어판 프롬프트가 확인되면 설치를 거부하며, 두 원본 템플릿 폴더에도 설치하지 않는다.
 
@@ -146,6 +146,27 @@ uv run --no-project python <템플릿 위치>/asterbraid/asterbraid.py install .
 | 직접 고치지 않은 하네스 파일: `.claude/agents/`, `.claude/hooks/*.py`, `.claude/skills/`(Mod 포함), `.claude/previewUI/`, `.claude/asterbraid.md` | 직접 고친 하네스 파일(덮지 않고 알린다), `CLAUDE.md`(import 한 줄만 확인), `verify.config.json`·`auto.config.json` |
 | `settings.json`에 하네스 권한·Hook·Mod 항목 더하기(기존 값은 둔다) | `settings.local.json` 등 개인 설정, `.gitignore`의 기존 줄 |
 | `.gitignore`에 빠진 줄 더하기 | `docs/asterbraid/`(AI 문서), `.git/claude-auto/`(작업 상태·결정·미리보기), 작업 브랜치·worktree |
+
+### 기존 설치의 프롬프트 언어 전환
+
+템플릿 저장소에서 **대상 언어판**의 설치기를 실행한다.
+
+```bash
+# 한국어 → 영어
+uv run --no-project python asterbraid-en/asterbraid.py update "<프로젝트 폴더>" --switch-language
+# 영어 → 한국어
+uv run --no-project python asterbraid/asterbraid.py update "<프로젝트 폴더>" --switch-language
+```
+
+1. 템플릿을 최신으로 받고, 프로젝트의 통합 브랜치 메인 체크아웃에서 기존 변경 사항을 검토해 커밋하거나 별도 백업한다. 설치 기록이 없다면 원래 언어판으로 먼저 `install`을 한다.
+2. 스케줄러 초기화 이후라면 `sched pause`를 실행하고 모든 조사·설계·미리보기·구현·검증·통합 작업이 종료됐는지 확인한다. 대기 중인 작업·승인·결정은 유지할 수 있다. **모든 Claude Code 에이전트와 manager 세션을 닫는다.** 설치기는 상태/잠금을 검사하지만 실행 중인 외부 프로세스를 완전히 감지하거나 동시 실행을 원자적으로 차단하지는 않는다.
+3. 전환 명령을 실행하여 원본/대상 언어와 바뀔 파일을 검토한다. 비대화형 호출은 미리보기만 한다. 대화형 터미널에서는 `y`, 비대화형 적용은 `--yes`를 쓴다(안전 검사와 충돌 검사 생략 불가).
+4. 직접 수정된 하네스나 추적 기록이 없고 대상판과 다른 파일이 있으면 **전환 전체를 거부한다**. 커스텀 지침을 별도 안전한 파일에 백업하고 설치했던 원본 하네스를 복원한 다음 전환하여 필요한 지침을 검토·재적용한다. 전환에서는 `--replace`를 함께 쓸 수 없다. 별도 사용자 파일은 관리 경로와 충돌하지 않으면 유지한다. 연결된 관리 경로(심볼릭 링크·junction)나 잘못된 설치 기록은 전환을 거부한다.
+5. 대상판의 `asterbraid.py check <프로젝트 폴더>`로 점검한다. 기존 에이전트 모델 선택, 프로젝트 설정(일반 update의 병합 정책 적용), 코드, 사용자 문서, 작업 상태와 Pane 언어는 보존하며 번역하지 않는다. 적용 중 실패하면 설치 기록을 포함한 변경 파일을 백업으로 복구한다.
+6. 변경 파일과 `.claude/asterbraid.lock.json`을 통합 브랜치에서 검토·커밋한다. 기존 작업 worktree에서 `sched sync ID`로 새 하네스를 받고 충돌을 해결한 뒤 테스트한다. manager를 다시 열고 `sched resume`을 실행한다.
+7. 되돌리려면 세션을 닫은 상태에서 `asterbraid.py rollback <프로젝트 폴더>`를 실행한다. 원래 언어판과 lock을 복원하며, 이미 커밋·동기화했다면 복원 변경도 통합 브랜치에 커밋하고 worktree에 동기화한다. 오래된 버전에서 전환과 엔진 업데이트를 동시에 했다면 새 엔진이 상태를 기록하기 전에 검증하거나 rollback한다.
+
+Pane 화면 언어 변경은 프롬프트 언어판의 전환과 별개다. 작업 중 실시간 전환, 커스텀 프롬프트 자동 병합, worktree 자동 덮어쓰기는 지원하지 않는다.
 
 ### 문제가 생겼을 때
 - `asterbraid.py check <프로젝트 폴더>`: 빠진 파일, 고친 하네스 파일, git·uv·`uv run --offline python`이 도는지 점검한다.

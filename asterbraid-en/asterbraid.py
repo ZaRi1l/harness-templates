@@ -2,7 +2,8 @@
 """AsterBraid 설치·업데이트·점검 (표준 라이브러리만, 사용자가 직접 실행한다).
 
   uv run --no-project python asterbraid/asterbraid.py install <프로젝트 폴더> [--yes]
-  uv run --no-project python asterbraid/asterbraid.py update  <프로젝트 폴더> [--yes] [--replace]
+  uv run --no-project python asterbraid/asterbraid.py update  <프로젝트 폴더> [--yes] [--replace | --switch-language]
+      --switch-language: 대상 언어판으로 명시적 전환(충돌 시 전체 거부, --replace와 함께 쓸 수 없다)
       --replace: '확인 필요'(내용이 다른 하네스 파일, 예: 다른 템플릿이 깔린 프로젝트)도 템플릿 것으로 바꾼다. 원본은 백업, rollback으로 되돌린다
   uv run --no-project python asterbraid/asterbraid.py check   <프로젝트 폴더>
   uv run --no-project python asterbraid/asterbraid.py rollback <프로젝트 폴더> [--yes]   직전 install·update를 되돌린다
@@ -216,18 +217,117 @@ def is_template_target(target: Path) -> bool:
     return any(target == src or src in target.parents or target in src.parents for src in sources)
 
 
-def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
+def ensure_switch_quiescent(target: Path) -> None:
+    """Inspect the project and scheduler read-only. The user must also close all sessions."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "--path-format=absolute",
+             "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+        if result.returncode:
+            # Fresh, not-yet-initialized installs have no Git metadata. Do not
+            # mistake a broken or inaccessible repository for a fresh install.
+            if ("not a git repository" in result.stderr.lower() and
+                    not any((p / ".git").exists() or (p / ".git").is_symlink()
+                            for p in (target, *target.parents))):
+                return
+            raise Refused(f"Git 저장소를 확인하지 못했다 / Cannot inspect Git repository: {result.stderr.strip()}")
+        lines = result.stdout.splitlines()
+        if len(lines) != 3:
+            raise Refused("Git 루트를 확인하지 못했다 / Cannot inspect Git root")
+        root, git_dir, common = (Path(line).resolve() for line in lines)
+        if root != target.resolve() or git_dir != common:
+            raise Refused("메인 체크아웃의 프로젝트 루트에서만 언어를 전환한다 / Switch at the main checkout root")
+        folder = common / "claude-auto"
+        for name in ("state.lock", "integrate.lock", "models.lock"):
+            guard = folder / name
+            if guard.exists() or guard.is_symlink():
+                raise Refused(f"작업 잠금이 있다 / Active lock: {name}")
+        path = folder / "state.json"
+        if not path.exists() and not path.is_symlink():
+            return
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if (not isinstance(state, dict) or not isinstance(state.get("paused"), dict)
+                or not state["paused"] or not isinstance(state.get("tasks"), dict)):
+            raise Refused("스케줄러를 일시 중지하고 상태를 확인한다 / Pause scheduler and check task state")
+        idle = {"PENDING", "READY", "AWAITING_APPROVAL", "READY_TO_MERGE", "RETRY",
+                "BLOCKED", "COMPLETED", "CANCELLED"}
+        active = [task_id for task_id, task in state["tasks"].items()
+                  if not isinstance(task, dict) or not isinstance(task.get("state"), str)
+                  or task["state"] not in idle]
+        if active:
+            raise Refused("실행 중이거나 확인할 수 없는 작업 / Active or unknown tasks: " + ", ".join(active))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        raise Refused(f"언어 전환 전 상태를 확인하지 못했다 / Cannot verify switch safety: {e}")
+
+
+def validate_switch_paths(target: Path, paths) -> None:
+    """Do not follow linked managed paths into other files or repositories."""
+    root = target.resolve()
+    for rel in sorted(paths):
+        path = root / rel
+        try:
+            # Resolve also detects Windows directory junctions and redirected
+            # parents, which may not report themselves as symbolic links.
+            if path.is_symlink() or path.resolve() != path:
+                raise Refused(f"연결된 하네스 경로 / Linked harness path: {rel}")
+        except (OSError, RuntimeError) as e:
+            raise Refused(f"하네스 경로를 확인하지 못했다 / Cannot inspect harness path: {rel}: {e}")
+
+
+def validate_language_switch(target: Path, mode: str, lock: dict | None,
+                             language: str, installed_language: str | None, replace: bool) -> str:
+    if mode != "update" or replace:
+        raise Refused("--switch-language는 update에서만, --replace 없이 쓴다")
+    if not isinstance(lock, dict) or not lock:
+        raise Refused("설치 기록이 없다. 먼저 원래 언어판으로 install을 쓴다")
+    source = lock.get("language", "ko")
+    if source not in ("ko", "en") or (installed_language and source != installed_language):
+        raise Refused("설치 기록의 언어와 프롬프트가 일치하지 않는다 / Invalid prompt edition record")
+    if source == language:
+        raise Refused("같은 언어판이다. --switch-language 없이 update를 쓴다")
+    # A managed-file hash is the proof that an old prompt can be safely replaced.
+    if not isinstance(lock.get("files"), dict):
+        raise Refused("설치 기록의 files가 잘못됐다 / Invalid managed file record")
+    managed = harness_files()
+    canonical = {rel.casefold(): rel for rel in managed}
+    for rel, digest in lock["files"].items():
+        key = rel.casefold()
+        parts = key.split("/")
+        if (not rel.startswith(".claude/") or len(parts) < 2 or
+                any(not part or part.endswith((" ", ".")) for part in parts) or
+                "\\" in rel or ":" in rel or set(parts) & SKIP_PARTS or
+                key in PROJECT_OWNED or key in (".claude/settings.local.json", LOCK, BACKUP) or
+                key.startswith(BACKUP + "/") or "/.claude-plugin/types/" in key or
+                canonical.get(key, rel) != rel or
+                not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            raise Refused(f"설치 기록의 관리 파일이 잘못됐다 / Invalid managed file: {rel}")
+        canonical[key] = rel
+    validate_switch_paths(target, set(lock["files"]) | set(managed) |
+                          PROJECT_OWNED | {LOCK, BACKUP, "CLAUDE.md", ".gitignore"})
+    return source
+
+
+def plan(target: Path, mode: str, replace: bool = False, switch_language: bool = False) -> tuple[list, dict]:
     """(할 일 목록, 새 lock). 할 일: (종류, 경로, 설명). 종류: copy·remove·write·keep.
     replace: 내용이 다른 하네스 파일도 템플릿 것으로 바꾼다(바꾸기 전 원본은 백업에 남는다). 프로젝트 설정은 대상이 아니다."""
+    if switch_language:
+        validate_switch_paths(target, {LOCK, BACKUP, ".claude/asterbraid.md"})
     lock_path = target / LOCK
-    lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else None
+    try:
+        lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else None
+    except (OSError, ValueError) as e:
+        raise Refused(f"설치 기록을 읽지 못했다 / Cannot read install record: {e}")
     if mode == "install" and lock:
         raise Refused("이미 설치돼 있다. 새 버전 반영은 update를 쓴다")
     if mode == "update" and not lock:
         raise Refused("설치 기록이 없다. 먼저 install을 쓴다")
     language = template_language()
     installed_language = prompt_language(target)
-    if (lock and lock.get("language", "ko") != language) or (installed_language and installed_language != language):
+    if switch_language:
+        validate_language_switch(target, mode, lock, language, installed_language, replace)
+        ensure_switch_quiescent(target)
+    elif (lock and lock.get("language", "ko") != language) or (installed_language and installed_language != language):
         raise Refused("설치된 언어와 템플릿 언어가 다르다 / Prompt edition mismatch; use the originally installed edition")
     old = (lock or {}).get("files", {})
     acts, files = [], {}
@@ -240,7 +340,7 @@ def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
         cur = sha(dst)
         if cur == new:
             files[rel] = new
-        elif rel in MODEL_AGENTS and model_only_change(dst, src):
+        elif rel in MODEL_AGENTS and (not switch_language or rel in old) and model_only_change(dst, src):
             # A local model selection is not a template conflict.
             files[rel] = new
         elif rel in MODEL_AGENTS and rel in old and model_matches_lock(dst, old[rel]) and model_parts(src.read_bytes()):
@@ -265,6 +365,11 @@ def plan(target: Path, mode: str, replace: bool = False) -> tuple[list, dict]:
                 acts.append(("remove", rel, "템플릿에서 빠졌다"))
             else:
                 acts.append(("keep", rel, "템플릿에서 빠졌지만 직접 고친 파일이라 남겼다"))
+    if switch_language:
+        conflicts = [act[1] for act in acts if act[0] == "keep"]
+        if conflicts:
+            raise Refused("언어 전환 중단: 직접 수정했거나 추적 기록 없는 하네스 파일을 먼저 정리한다 / "
+                          "Language switch conflicts (no files changed):\n" + "\n".join(conflicts))
     for rel in sorted(PROJECT_OWNED - {".claude/settings.json"}):
         if not (target / rel).exists():
             acts.append(("copy", rel, "추가(프로젝트 설정, 이후 update는 건드리지 않는다)"))
@@ -468,6 +573,9 @@ def rollback(target: Path, yes: bool) -> int:
         return 0
     restore(target, bdir)
     shutil.rmtree(str(bdir), ignore_errors=True)
+    language = prompt_language(target)
+    if language:
+        print(f"복원된 프롬프트 언어 / Restored prompt edition: {language}")
     print("\n되돌렸다. Claude 세션을 다시 연다")
     return 0
 
@@ -482,6 +590,8 @@ def main() -> int:
     ap.add_argument("--yes", "-y", "--apply", dest="apply", action="store_true", help="묻지 않고 적용한다")
     ap.add_argument("--replace", action="store_true",
                     help="install·update: 내용이 달라 '확인 필요'로 남는 하네스 파일도 템플릿 것으로 바꾼다(원본은 백업, rollback으로 되돌린다). 프로젝트 설정은 그대로")
+    ap.add_argument("--switch-language", action="store_true",
+                    help="update: 설치된 프롬프트판에서 이 템플릿 언어판으로 전환한다(충돌 시 전체 거부)")
     a = ap.parse_args()
     target = Path(a.target).resolve()
     try:
@@ -489,14 +599,19 @@ def main() -> int:
             raise Refused(f"폴더가 없다: {target}")
         if is_template_target(target):
             raise Refused("템플릿 저장소 자체에는 설치하지 않는다")
+        if a.switch_language and (a.mode != "update" or a.replace):
+            raise Refused("--switch-language는 update에서만, --replace 없이 쓴다")
         if a.mode == "check":
             return check(target)
         if a.mode == "rollback":
             return rollback(target, a.apply)
-        acts, lock = plan(target, a.mode, replace=a.replace)
+        acts, lock = plan(target, a.mode, replace=a.replace, switch_language=a.switch_language)
     except Refused as e:
         print(f"[asterbraid] 거부: {e}", file=sys.stderr)
         return 2
+    if a.switch_language:
+        source = "ko" if lock["language"] == "en" else "en"
+        print(f"프롬프트 언어 전환 / Prompt edition switch: {source} -> {lock['language']}")
     shown = [x for x in acts if x[0] != "copy" or x[2] != "추가"]
     added = len(acts) - len(shown)
     if added:
@@ -508,6 +623,12 @@ def main() -> int:
     if not a.apply and not confirm():
         return 0
     try:
+        if a.switch_language:
+            # Re-plan as well as rechecking scheduler state after interactive
+            # confirmation: a custom edit made meanwhile must not be lost.
+            fresh_acts, fresh_lock = plan(target, a.mode, switch_language=True)
+            if fresh_acts != acts or fresh_lock != lock:
+                raise Refused("미리보기 이후 변경이 있다 / Switch plan changed; preview again")
         apply(target, acts, lock)
     except Refused as e:
         print(f"[asterbraid] 거부: {e}", file=sys.stderr)

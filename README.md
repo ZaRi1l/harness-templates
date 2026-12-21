@@ -44,7 +44,12 @@ flowchart TD
 ## AsterBraid 언어판
 - [한국어판 (`asterbraid/`)](asterbraid/): 기존 프롬프트와 문서.
 - [영어판 (`asterbraid-en/`)](asterbraid-en/): 같은 실행 계약과 코드의 영어 프롬프트·문서. 내부 에이전트는 영어로 작업하고 사용자에게는 사용자 언어로 답한다.
-- 설치할 폴더를 하나 선택한다. 기존 설치는 같은 언어판으로 업데이트한다. 두 언어판의 Pane은 기본 한국어이며, **명령 탭 → 화면 언어**에서 한국어/English를 선택할 수 있다. 이 설정은 프롬프트 언어와 독립이다.
+- 설치할 폴더를 하나 선택한다. 기존 설치는 기본적으로 같은 언어판으로 업데이트한다. 다른 언어판으로 전환하려면 대상 언어판 설치기의 `update --switch-language`를 명시한다. 두 언어판의 Pane은 기본 한국어이며, **명령 탭 → 화면 언어**에서 한국어/English를 선택할 수 있다. 이 설정은 프롬프트 언어와 독립이다.
+
+- 한국어 → 영어: `uv run --no-project python asterbraid-en/asterbraid.py update "<프로젝트 폴더>" --switch-language`
+- 영어 → 한국어: `uv run --no-project python asterbraid/asterbraid.py update "<프로젝트 폴더>" --switch-language`
+
+전환 전에 작업 배정을 일시 중지하고 모든 에이전트 및 manager 세션을 종료한다. 변경 목록 검토 후 적용하며, 직접 수정한 하네스 파일이 충돌하면 전부 중단한다. 프로젝트 설정·작업 이력·모델 선택은 보존하고 백업 및 rollback을 지원한다. 자세한 전환 절차는 각 언어판 README를 참고한다.
 
 ## 공통 적용 방법
 1. 고른 템플릿의 `CLAUDE.md`와 `.claude/`를 프로젝트 루트(git 저장소)에 복사한다. 기존 파일이 있으면 합친다. `asterbraid`는 `uv run --no-project python asterbraid/asterbraid.py install <프로젝트 폴더>`가 복사·합치기를 한다.
